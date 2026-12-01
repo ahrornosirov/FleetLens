@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FleetLens study task</title><link rel="stylesheet" href="{{ url_for('static',filename='study.css') }}">
+<header>FleetLens · Reviewer study</header><main><a href="{{ url_for('index') }}">Study home</a>
+{% if not task %}<h1>No pending assignments</h1>{% else %}
+<h1>Inspection {{ task.case_id }}</h1><p>Reviewer {{ task.reviewer }} · {{ task.arm|capitalize }} photo review</p>
+<p>Start when ready. Review every photo and record one action for the set. The clock pauses when this window loses focus. Open the original in the page to keep timing.</p>
+<button id="timer" type="button" disabled>Loading photos…</button> <output id="elapsed" aria-label="Active time"></output>
+<section id="work" hidden><div class="photos">
+{% for photo in photos %}<article><h2>Photo {{ loop.index }}</h2>
+<div class="zoom" tabindex="0" role="button" aria-label="Expand photo {{ loop.index }}"><img alt="Driver submission, photo {{ loop.index }}" src="{{ url_for('image',photo_id=photo.id) }}">
+{% if task.arm=='assisted' and photo.check %}{% for tire in photo.check.tires %}{% set b=tire.box %}<span class="box" style="left:{{ 100*b[0] }}%;top:{{ 100*b[1] }}%;width:{{ 100*(b[2]-b[0]) }}%;height:{{ 100*(b[3]-b[1]) }}%">{{ loop.index }}</span>{% endfor %}{% endif %}</div>
+{% if task.arm=='assisted' %}{% if photo.flags %}<p>{{ photo.flags|join(' · ') }}</p>{% endif %}
+{% if not photo.check %}<p>Tire check unavailable for this photo.</p>{% elif not photo.check.tires %}<p>No tire region located.</p>{% else %}
+<ol>{% for tire in photo.check.tires %}<li>{% if tire.status=='possible_damage' %}Possible visible damage{% elif tire.status=='insufficient' %}{{ tire.reason or 'Crop insufficient for scoring' }}{% else %}Below pilot alert threshold{% endif %}</li>{% endfor %}</ol>{% endif %}{% endif %}
+</article>{% endfor %}</div>
+<form id="decision" data-endpoint="{{ url_for('finish',task_id=task.id) }}" data-token="{{ csrf }}" data-key="{{ task.reviewer }}-{{ task.id }}-{{ csrf }}">
+<label>Inspection action<select required name="decision"><option value="">Choose an action</option>
+<option value="routine">Routine review complete</option><option value="possible_defect">Refer possible visible defect</option>
+<option value="retake">Request another view</option><option value="possible_defect_and_retake">Refer defect and request another view</option></select></label>
+<label>Photo number, finding or view to retake<textarea name="notes" maxlength="2000"></textarea></label>
+<button type="submit">Complete inspection</button></form></section><p id="status" role="status"></p>
+<script src="{{ url_for('static',filename='study.js') }}" defer></script>{% endif %}</main></html>

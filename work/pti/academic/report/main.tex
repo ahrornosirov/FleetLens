@@ -1,0 +1,187 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=23mm,top=23mm,bottom=23mm]{geometry}
+\usepackage{graphicx,xcolor,booktabs,tabularx,array}
+\usepackage{amsmath,enumitem,fancyhdr,hyperref}
+\definecolor{ink}{HTML}{152D46}\definecolor{blue}{HTML}{215CB5}\definecolor{muted}{HTML}{445C6C}\definecolor{pale}{HTML}{E9F1F6}
+\hypersetup{colorlinks=true,urlcolor=blue,linkcolor=blue,pdftitle={FleetLens project report}}
+\linespread{1.08}\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlist{itemsep=2pt,topsep=3pt,leftmargin=*}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small\sffamily FleetLens}\fancyhead[R]{\small\sffamily Computer Vision Project}\fancyfoot[R]{\small\sffamily\thepage}\renewcommand{\headrulewidth}{0.3pt}\setlength{\headheight}{15pt}
+\newcommand{\sectionpage}[2]{\clearpage{\sffamily\small\color{blue}#1\par}\vspace{2mm}{\LARGE\bfseries\color{ink}#2\par}\vspace{2mm}}
+\newcommand{\subhead}[1]{\par\vspace{2mm}{\sffamily\large\bfseries\color{ink}#1\par}}
+\newcommand{\captionline}[1]{\par{\small\itshape\color{muted}#1\par}}
+\newcommand{\datum}[2]{{\sffamily\bfseries\LARGE\color{blue}#1}\par{\small #2}}
+\begin{document}\color{ink}
+\thispagestyle{empty}
+{\sffamily Computer Vision Final Project\hfill 2 December 2026}\par
+\vspace{4mm}{\color{blue}\hrule height 1.4pt}\vspace{12mm}
+{\sffamily\fontsize{43}{46}\selectfont\bfseries FleetLens\par}
+{\huge Computer vision for truck\\pre-trip photo review\par}
+\vspace{6mm}{\sffamily Team 230085 \enspace/\enspace 221297 \enspace/\enspace 230033\par}
+\vspace{9mm}
+\begin{minipage}[t]{.57\linewidth}\vspace{0pt}
+\subhead{Abstract}
+Fleet staff receive sets of driver photos before a trip. We built a local review desk that organizes those photos, records which components appear, and lets a reviewer screen visible tire surfaces. Two models handle different tasks. A detector locates wheels, and a classifier flags tire crops for closer inspection.
+
+Fleet fine-tuning raised wheel matches from 7 to 31 of 36 draft boxes. The app produced scores for 30 of those wheels. Across four tire classifiers, training on TyreNet alone gave the highest accuracy on its reserved images (95.7\%). On fresh commercial images, the same model caught 46 of 47 labeled defects but also flagged seven of 43 good images. Only the expanded commercial model flagged the single fleet region labeled defective in the review desk. More independently reviewed trucks are needed to estimate missed defects and reviewer workload.
+\end{minipage}\hfill
+\begin{minipage}[t]{.37\linewidth}\vspace{0pt}\includegraphics[width=\linewidth]{figures/tread.jpg}
+\captionline{Public tire surface, cropped for display. Pathmanaban et al.\ [2].}
+\end{minipage}
+\vfill{\small\sffamily\color{muted}Implementation and comparative evaluation \hfill Academic year 2026--2027}
+\sectionpage{01 \quad Research question}{What should a reviewer do with a photo set?}
+A driver may submit one clear view of a tire and several distant views of the same wheel. A reviewer still has to decide whether the set covers the vehicle, whether a concern is visible, and whether another photo would help. Counting uploads alone answers none of those questions.
+\subhead{Scope of the prototype}
+\begin{tabularx}{\linewidth}{@{}lYY@{}}\toprule
+\textbf{Component group}&\textbf{Available support}&\textbf{Reviewer decision}\\\midrule
+Tires and wheels&Optional wheel detection and visible-surface screening.&Inspect numbered regions and record a finding.\\
+Body panels&Photo assignment and quality hints.&Look for visible damage and describe it.\\
+Lights and reflectors&Photo assignment and quality hints.&Check the photographed housing or lens.\\
+Mirrors and glass&Photo assignment and quality hints.&Inspect the photographed surface for damage.\\\bottomrule
+\end{tabularx}
+\captionline{Table 1. Groups summarize photo assignments. A draft two-axle straight-truck checklist also tracks ten primary views assigned by a reviewer.}
+\subhead{Research question}
+At the same manual-review budget, does referring a set because of poor image quality or uncertain coverage help reviewers catch more sets containing a confirmed visible defect than ranking sets by their model scores alone? This report establishes the application and visual baselines for that experiment. The matched-budget study is pending.
+\subhead{Related work and design choice}
+YOLO11 supports object localization [3]. We use its small detector to locate wheels before scoring appearance. PatchCore models normal industrial appearance and localizes deviations [4]. It motivated the proposal's anomaly-detection approach. The implemented pilot uses a supervised binary classifier because the public condition data provide image-level labels for both classes [2]. A future comparison would require a verified collection of normal fleet tire crops. Physical pressure, internal defects and exact tread depth require other evidence.
+\sectionpage{02 \quad Data}{What the images can teach the models}
+\begin{tabularx}{\linewidth}{@{}lYY@{}}\toprule
+\textbf{Source}&\textbf{Data used}&\textbf{Purpose}\\\midrule
+Public wheel images [1]&160 wheel-positive images from 675 image/XML pairs. Split 135/25 for training/validation.&Learn one class: visible wheel. Public pilot training used 419 boxes.\\
+Fleet PTI photos&133 PNGs in the archive. Removing seven exact duplicates yielded 126 photos.&Fine-tune wheel location and measure application coverage.\\
+Commercial tire condition [2]&Pilot split of 63/16/16. Expanded training used 363 images. A fresh test used 90.&Learn and evaluate image-level labels for defective and good tires.\\
+TyreNet [5]&1,323 training images and 347 reserved test images after screening.&Test whether a second source improves defect detection.\\\bottomrule
+\end{tabularx}
+\subhead{Wheel annotations}
+The fleet wheel experiment uses a subset of the 126 photos. Its training partition has 29 images with 60 draft boxes. Six validation images have 15 boxes. Seventeen reserved images have 36 boxes across two visually grouped sequences. The daylight sequence contains 24 labeled wheels and the flashlight sequence contains 12. Multiple images may show the same physical wheel. Group assignments were inferred from appearance, and vehicle identity still needs confirmation.
+\subhead{Condition annotations}
+Public images were grouped by numeric filename bands. We removed one perceptually similar pair member with a conflicting source label. Physical tire identity was unavailable, so repeated tires across partitions remain possible. The source describes well-lit photographs [2]. Fleet crops can include rims, background, shadows, or a partial view of a tire.
+\subhead{Fleet review queue}
+The project prepared 122 candidate crops from 73 fleet images. Another 53 images produced no sufficiently large candidate under the review-queue preparation rules. As of 1 December, the labeling desk contains one completed photo with one assessable region. Reviewers can add missed regions on the original photo. The remaining photos, including those without a candidate, still need inspection.
+\sectionpage{03 \quad Engineering}{How a tire photo becomes a review cue}
+\subhead{1. Intake and evidence}
+The Flask app associates uploaded photos with a truck and inspection date. It rejects duplicate uploads, records quality hints for brightness, resolution and detail, and stores inspection metadata in SQLite. A reviewer assigns each photo to a component and records a finding. Local JPEG derivatives and the original uploaded filename link that finding to evidence.
+\subhead{2. Wheel localization}
+A YOLO11n detector initialized on public wheel data was fine-tuned for 20 epochs on the fleet training partition. The app runs it at 448 pixels with a confidence threshold of 0.25. Its predicted box identifies a wheel-sized region. A box can contain rim, bodywork and background as well as rubber.
+\subhead{3. Crop quality and appearance}
+The app pads each side by 8\% of the predicted box dimension. The original box must be at least 160 pixels wide and tall and occupy at least 6\% of the image area. Crops with mean grayscale intensity outside 45--235 on a 0--255 scale are marked insufficient. These are prototype thresholds. Brightness alone cannot identify all blur, occlusion or glare.
+
+Eligible crops are padded to $384\times384$. Frozen YOLO11n features from layers 6, 8 and 10 form a vector $z$. A standardized logistic regression with balanced class weights and $C=0.1$ maps the vector to a score:
+\[
+s=\sigma\!\left(w^\top ((z-\mu)/d)+b\right),\qquad \sigma(t)=(1+e^{-t})^{-1}.
+\]
+Here $\mu$ and $d$ are feature-wise scaling parameters fitted on training images. The live app uses classifier A, the original 63-image pilot. It flags $s\geq 0.50$. Lower scores still require review. The score has no established calibration for physical tire damage on fleet trucks.
+\subhead{4. Reviewer outcome}
+The app saves model output separately from the human finding. The reviewer can mark a possible visible defect, record that no issue was visible in the shown region, or request another photo. A completed review records the human workflow decision.
+\sectionpage{04 \quad Application}{The inspection desk}
+\begin{center}\includegraphics[width=\linewidth]{figures/dashboard.jpg}\end{center}
+\captionline{Figure 1. The running FleetLens interface, captured with fictional inspection IDs and a public tire image [2]. The crop shows the queue and selected inspection.}
+\subhead{A demonstration sequence}
+The staged demo opens two fleet photos in a separate inspection. A tire alert links to the scored photo. The draft checklist shows a request for a left-front tire close-up. A reviewer can upload a replacement photo, assign its view, and review it. The JSON export includes the instruction and its status. The fleet contact still needs to confirm the required views for the vehicles in service.
+\subhead{Checks performed}
+The workflow tests cover invalid and duplicate uploads, quality hints, coverage, validation, review persistence and export. A separate temporary-database check exercised real inference on a wheel image and an insufficient-light case. It reopened the database and verified the human finding and model result independently. These tests establish software behavior. The accuracy of each cue requires labeled field data.
+\sectionpage{05 \quad Results}{Wheel localization and application coverage}
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}\toprule
+\textbf{Checkpoint}&\textbf{Match}&\textbf{Miss}&\textbf{Extra}&\textbf{Precision}&\textbf{Recall}\\\midrule
+Public wheels only&7&29&4&63.6\%&19.4\%\\
+Fleet fine-tuned&31&5&4&88.6\%&86.1\%\\\bottomrule
+\end{tabularx}
+\captionline{Table 2. One-to-one matches on the same 36 draft boxes in 17 images. A match requires intersection over union (IoU) of at least 0.50.}
+\subhead{Where fine-tuning helped}
+Daylight matches increased from 1/24 to 20/24. Flashlight matches increased from 6/12 to 11/12. At a fixed threshold the two checkpoints each produced four unmatched predictions. The fine-tuned detector found more of the annotated wheels without increasing that count in these two sequences. The close-up labeled \texttt{pti\_105} still accounted for two misses. A partly visible dual tire also makes the reference boundary uncertain.
+\subhead{What the running app delivered}
+\begin{tabularx}{\linewidth}{@{}Yr@{}}\toprule
+\textbf{Measurement on the reserved fleet photos}&\textbf{Observed}\\\midrule
+Photos with at least one scored region&17/17\\
+Draft wheels matched to a scored, padded crop&30/36 (83.3\%)\\
+Additional scored regions without a draft match&4\\
+Photos with scored coverage of every draft wheel&12/17\\
+Photos with at least one possible-damage alert&13/17\\
+Median time for one local tire-check API request&1.86 seconds\\\bottomrule
+\end{tabularx}
+\captionline{Table 3. The deployed path includes JPEG upload preprocessing, wheel extraction and crop gates. The latency measures inference requests on the Mac pilot machine.}
+Raw detector recall measures bounding-box matches. App coverage measures overlap with the padded crops that actually received a score. The final path left six draft wheels without a matching score. The 13 alerted photos measure how often a reviewer saw an alert. Establishing whether each alert was correct requires condition labels for the measured photos.
+\sectionpage{06 \quad Results}{The original 63-image classifier}
+\begin{tabularx}{\linewidth}{@{}Yrrrrrr@{}}\toprule
+\textbf{Partition}&\textbf{TP}&\textbf{FN}&\textbf{FP}&\textbf{TN}&\textbf{Recall}&\textbf{Specificity}\\\midrule
+Validation (16)&5&3&3&5&62.5\%&62.5\%\\
+Test (16)&8&0&3&5&100\%&62.5\%\\\bottomrule
+\end{tabularx}
+\captionline{Table 4. Each partition contains eight source-labeled defective images and eight good images. TP and FN count defective images. FP and TN count good images. Threshold 0.50.}
+\vspace{3mm}
+\begin{minipage}{.485\linewidth}\includegraphics[width=\linewidth]{figures/flagged.jpg}\captionline{Defective (463). Source label defective. Score 0.94, true positive.}\end{minipage}\hfill
+\begin{minipage}{.485\linewidth}\includegraphics[width=\linewidth]{figures/false-alert.jpg}\captionline{good (514). Source label good. Score 0.91, false positive.}\end{minipage}
+\captionline{Figure 2. Two public test images with similarly high scores and different labels, cropped for display [2].}
+\subhead{A high score can occur on a tire labeled good}
+The public test precision was $8/(8+3)=72.7\%$. Three of eight good images triggered false alerts on each partition. With only eight defective test images, a single additional miss would change observed test recall by 12.5 percentage points. Validation already shows three misses. The discrepancy is a reason to report both partitions in full.
+\subhead{Limits on transfer}
+The source label describes the image as a whole. It supplies neither a physical defect location nor a diagnosis of a scratch, cut, crack or bulge. The app's numbered rectangles come from the wheel detector. Fleet photos also add different viewpoints and lighting. Any performance claim about confirmed fleet defects must wait for a test on independently labeled tires.
+\sectionpage{07 \quad Model comparison}{Does training on TyreNet improve tire screening?}
+We changed one part of the system by varying the photographs used to fit the condition classifier. Each model used the same frozen YOLO11n feature extractor, image preparation, class-balanced logistic regression and 0.50 alert cutoff. The wheel detector stayed fixed. In this experiment we scored public tire images directly. A correct prediction therefore measures agreement with the image label.
+\begin{tabularx}{\linewidth}{@{}Yrrl@{}}\toprule
+\textbf{Classifier}&\textbf{Commercial [2]}&\textbf{TyreNet [5]}&\textbf{Use}\\\midrule
+A. Original pilot&63&0&Live app\\
+B. Expanded commercial&363&0&Offline comparison\\
+C. Combined sources&363&1,323&Offline comparison\\
+D. TyreNet only&0&1,323&Offline comparison\\\bottomrule
+\end{tabularx}
+\captionline{Table 5. Images used to fit each classifier. Models B and C share the same commercial images. Models C and D share the same TyreNet images.}
+\subhead{Which images were held out?}
+The fresh commercial test contains 47 defective and 43 good images from a previously unused filename band. The reserved TyreNet test contains 178 defective and 169 good images. Within each TyreNet class, every fifth band of 30 numbered filenames was reserved before fitting. We also report an earlier commercial threshold audit of 23 defective and 24 good images separately because the team had previously examined its results.
+\subhead{How repeated images were handled}
+The comparison checked exact file hashes and perceptual similarity, including mirrored views. It removed groups with conflicting labels or overlap across partitions and kept one representative per remaining group. Numeric filename groups approximate related views. Neither dataset supplies verified physical tire identities for these splits.
+\sectionpage{08 \quad Model comparison}{Which errors would reach a fleet reviewer?}
+At a fixed cutoff, a missed defect is a source-labeled defective image that received no alert. A false alert is a source-labeled good image that crossed the cutoff. Both counts matter when a team must decide how many photos to review.
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}\toprule
+&\textbf{Fresh commercial}&\textbf{Reserved TyreNet}&\textbf{Earlier audit}\\
+&47 defective / 43 good&178 defective / 169 good&23 defective / 24 good\\\midrule
+A. Pilot & 5/0 (94.4\%) & 23/34 (83.6\%) & 4/8 (74.5\%)\\
+B. Commercial & 7/0 (92.2\%) & 12/55 (80.7\%) & 4/4 (83.0\%)\\
+C. Combined & 4/2 (93.3\%) & 10/7 (95.1\%) & 6/2 (83.0\%)\\
+D. TyreNet only & 1/7 (91.1\%) & 7/8 (95.7\%) & 5/10 (68.1\%)\\
+\bottomrule\end{tabular}\end{center}
+\captionline{Table 6. Each cell gives missed defects / false alerts, followed by image accuracy in parentheses. The same photos and cutoff were used for all four classifiers within each column.}
+\subhead{When does TyreNet-only training help?}
+On reserved TyreNet images, D made 15 errors in 347 images. On the fresh commercial images it caught three more defects than C, while sending five additional good images for review. On the earlier audit, D missed one fewer defect than C and produced eight more false alerts. Using D therefore changes the review workload as well as the number of defects surfaced.
+\subhead{What happened on the first reviewed fleet tire?}
+On the only fleet photo with a completed condition label, the deployed detector found the wheel with 0.94 intersection over union against the reviewer box. After normal app upload and crop checks, A scored the region 0.157, B 0.787, C 0.418 and D 0.350. Only B crossed the 0.50 alert threshold. This photo was in the detector training split. The review has no physical defect event ID, and no completed negative region is available to measure false alerts.
+\subhead{Deployment decision}
+The app continues to use A as an experimental review cue. Choosing a replacement requires independently reviewed fleet photos, both defect and no-visible-issue examples, and a count of extra reviews the fleet can handle.
+\sectionpage{09 \quad Evaluation plan}{How to test whether the fleet saves time}
+\subhead{Establish ground truth before tuning}
+A fleet reviewer should examine original photos without seeing model scores. For each visible tire region, record the physical tire or wheel position, truck or trailer ID, inspection ID, visible region, and one of three labels: visible defect, no visible issue in view, or unassessable. Record a defect type only when a reviewer can justify it. Have a second reviewer label a subset and adjudicate disagreements. Count repeated views of one defect as one event.
+\subhead{Timed review and referral}
+The local timing study assigns each submission to two different reviewers. One sees the photos alone, the other also sees stored tire cues and quality hints. The pilot includes one five-photo set with no completed pair. The timer records focused, unpaused review time. Human decisions and active time can be exported for paired analysis.
+
+Reserve entire trucks and associated tires for the final test. Use separate validation trucks to choose thresholds and a manual-review budget. Apply both policies to the same test submissions. The baseline ranks sets by the visual score with the same component checklist. The alternative adds image quality and missing or unclear evidence. Charge both detailed review and recapture against the budget. Define the treatment of refused or missing retakes before testing.
+\[
+\text{Referral recall}=\frac{\text{defect-positive sets referred for review or recapture}}{\text{all independently confirmed defect-positive sets}}.
+\]
+Report the number of defect-positive sets routed as routine, false alerts, recapture requests, and review time per set. Use a balanced allocation of comparable sets to assisted and unassisted reviewers. Log active review time separately from model latency. Report raw counts and uncertainty by truck when enough independent trucks are available.
+\subhead{Conclusion}
+Fleet fine-tuning improved wheel coverage on two reserved photo sequences, and the prototype connects a saved model result to an inspectable image and reviewer decision. The next decisive measurement is how often confirmed fleet defects reach a reviewer at a realistic workload. The live classifier missed the first region labeled defective in the review desk. Completing independent reviews on additional trucks will let the team measure how often that happens.
+\sectionpage{Appendix}{Reproducing the project measurements}
+\subhead{Project evidence}
+The following paths are relative to the FleetLens project root. They identify the recorded inputs and outputs used in this report. The Overleaf archive includes the figures needed to compile the report.
+\begin{description}[style=nextline,leftmargin=0pt]
+\item[Wheel comparison] \texttt{training/runs/pti-wheel-finetune-v1/comparison.json}\\One-to-one matches by checkpoint, sequence and photo.
+\item[Condition classifier] \texttt{training/runs/tire-condition-pilot/public\_results.json}\\Public partitions, labels, scores and confusion counts.
+\item[Application measurement] \texttt{training/runs/tire-condition-pilot/fleet\_screening\_measurement.json}\\Scored regions, unmatched boxes, alerts and local request times for 17 photos.
+\item[Four-model comparison] \texttt{training/runs/tire-sources-v1/results.json}\\Per-image scores are in \texttt{partition\_and\_scores.csv}.\par Run \texttt{training/compare\_tire\_sources.py} with stages \texttt{commercial}, \texttt{tyrenet}, then \texttt{evaluate} in the training environment.
+\item[Fleet evaluation] \texttt{training/evaluate\_reviewed\_fleet.py}\\Reads completed reviews and writes \texttt{fleet\_status.json} in the comparison directory. Launch \texttt{training/fleet\_label\_desk.py} to review more photos.
+\end{description}
+Run the application in its Python environment with \texttt{python run.py} from \texttt{truck-pti/}. The separate training environment holds the model dependencies. The project README files document both environments. The integrated pilot was exercised on the Mac CPU. The team's Windows RTX 5060 has not been benchmarked here.
+\subhead{Run the demonstration and studies}
+From the app directory, use its Python environment to run \texttt{demo.py}. It opens a staged inspection on port 5061. From the training directory, run \texttt{evaluate\_fleet\_pipeline.py --verify-api} for the four-model full-photo comparison. Run \texttt{reviewer\_study.py serve} for the timing rehearsal. The separate \texttt{compare\_referrals.py} script compares score-only and quality-aware queues at a fixed number of first actions.
+\sectionpage{References}{Sources and image credits}
+\begin{enumerate}[label={[\arabic*]},leftmargin=8mm]
+\item DataCluster Labs. \href{https://www.kaggle.com/datasets/dataclusterlabs/vehicle-wheel-detection}{Vehicle Wheel Detection}. Public images and wheel annotations.
+\item P. Pathmanaban, C. Abishek, M. S. Kousik, S. Karthick and S. Aakash. \emph{Digital images of defective and good condition tyres}. Mendeley Data, v1, 2023. \href{https://doi.org/10.17632/bn7ch8tvyp.1}{doi:10.17632/bn7ch8tvyp.1}. \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}. Cover uses \emph{good (474)}. Figure 2 uses \emph{Defective (463)} and \emph{good (514)}. Images were resized or cropped.
+\item Ultralytics. \href{https://docs.ultralytics.com/models/yolo11/}{YOLO11 model documentation}. Detector and feature extractor.
+\item K. Roth et al. \href{https://openaccess.thecvf.com/content/CVPR2022/html/Roth_Towards_Total_Recall_in_Industrial_Anomaly_Detection_CVPR_2022_paper.html}{Towards Total Recall in Industrial Anomaly Detection}. CVPR, 2022.
+\item V. S. Mahendrada and M. Parameswaran. \emph{TyreNet: A High-quality Annotated Dataset for Tyre Defect Classification with Deep Learning Models}. Mendeley Data, v1, 2024.\newline \href{https://doi.org/10.17632/32b5vfj6tc.1}{doi:10.17632/32b5vfj6tc.1}. \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}.
+\end{enumerate}
+\end{document}

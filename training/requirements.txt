@@ -1,0 +1,4 @@
+# Install the CUDA-enabled torch and torchvision wheels first using pytorch.org.
+# Keep this environment separate from the web application.
+ultralytics>=8.3,<9
+Pillow>=12,<14

@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fleet tire labeling practice</title><link rel="stylesheet" href="{{ url_for('static',filename='desk.css') }}"></head>
+<body><header><strong>FleetLens</strong><span>Fleet tire research</span></header>
+<main><h1>Independent tire reviews</h1>
+<p>Open your student ID and review the same {{ total }} photos on this Mac. Work independently. Inspect the full photo and mark any tire that the suggested boxes missed.</p>
+{% for student,count in progress.items() %}<nav><a href="/reviewer/{{ student }}/">Reviewer {{ student }}</a><span>{{ count }} of {{ total }} complete</span></nav>{% endfor %}
+{% if comparison %}<h2>Compare your findings</h2><p>Open the original photo together and discuss each difference. Record agreed findings in the main fleet labeling desk. This practice batch stays separate from evaluation.</p>
+{% for photo,finding in comparison.items() %}<nav><strong>{{ photo }}</strong><span>{{ finding }}</span><span>{% for student in progress %}<a href="/reviewer/{{ student }}/?photo={{ photo }}">{{ student }}</a> {% endfor %}</span></nav>{% endfor %}
+{% else %}<p>The comparison appears here after all three reviewers finish the batch. Reload to see progress.</p>{% endif %}
+</main></body></html>

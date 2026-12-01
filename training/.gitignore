@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+runs/
+data/
+prepared*/
+*.pt
+*.onnx
+*.engine
+*environment-lock.txt

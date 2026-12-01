@@ -1,0 +1,48 @@
+# Environments and local tool caches
+.venv/
+.training-venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.codex/
+.playwright-cli/
+
+# Runtime app state, session secrets, and local databases
+instance/
+.session-key
+*.sqlite3
+*.sqlite3-*
+truck-pti/output/
+
+# Private/public datasets, model outputs, archives, and weights
+training/data/
+training/runs/
+training/prepared*/
+*environment-lock.txt
+*.rar
+*.zip
+*.whl
+*.pt
+*.pth
+*.onnx
+*.engine
+*.npz
+*.npy
+*.partial
+
+# Scratch artifacts, wheels, logs, and raw fleet photo contact sheets
+work/pti/wheels/
+work/pti/nov23/
+work/pti/round2/
+work/pti/wheel-start/
+work/pti/render-*/
+work/pti/template-render/
+work/pti/academic/qa/
+work/pti/academic/*/main.pdf
+work/pti/academic/*/main.log
+work/pti/academic/*/*.aux
+work/pti/academic/*/*.out
+work/pti/academic/*/*.nav
+work/pti/academic/*/*.snm
+work/pti/academic/*/*.toc
+*.log

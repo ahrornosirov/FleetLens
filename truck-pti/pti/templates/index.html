@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <link rel="icon" href="/static/favicon.svg">
+  <title>Pre-trip inspections · FleetLens</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="masthead">
+  <a class="brand" href="/" aria-label="FleetLens home"><i class="brandmark" aria-hidden="true"></i>FleetLens</a>
+  <a class="current" href="#desk" aria-current="page">Inspections</a>
+  <span class="workspace-label">Local workspace</span>
+</header>
+<main>
+  <p class="path">Fleet operations <span aria-hidden="true">/</span> Inspections</p>
+  <div class="page-heading"><h1>Pre-trip inspections</h1><button class="primary" id="new-button">+ New inspection</button></div>
+  <div class="filters" role="group" aria-label="Filter inspection queue">
+    <button data-filter="all" aria-pressed="true">All inspections <b id="total-stat">0</b></button>
+    <button data-filter="pending" aria-pressed="false">Awaiting review <b id="pending-stat">0</b></button>
+    <button data-filter="reviewed" aria-pressed="false">Reviewed <b id="reviewed-stat">0</b></button>
+  </div>
+  <div class="desk" id="desk">
+    <section class="queue" aria-label="Inspection queue">
+      <div class="section-heading"><h2>Inspection queue</h2><span id="queue-count">0</span></div>
+      <label class="search"><i aria-hidden="true"></i><input id="search" type="search" placeholder="Search truck ID" aria-label="Search by truck ID"></label>
+      <div id="inspection-list"></div>
+    </section>
+    <section class="review" id="review-panel" aria-label="Inspection details"></section>
+  </div>
+</main>
+<dialog id="new-dialog" aria-labelledby="new-title">
+  <form id="new-form">
+    <h2 id="new-title">New inspection</h2>
+    <p>Create a record for the driver’s pre-trip photos.</p>
+    <label>Truck ID<input name="truck_id" required maxlength="80" placeholder="e.g. TRK-104" autocomplete="off"></label>
+    <label>Inspection date<input name="inspection_date" type="date" required></label>
+    <label>Photo checklist<select id="new-profile" name="checklist_profile"><option value="">Component groups only</option></select></label>
+    <div class="dialog-actions"><button type="button" id="cancel-new" class="secondary">Cancel</button><button class="primary" type="submit">Create inspection</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
