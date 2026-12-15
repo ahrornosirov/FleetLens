@@ -117,8 +117,25 @@ def create_app(data=DATA, database=None, *, photo_batch=None, reviewer_id=None):
                 abort(400,'Label every region before completing a photo.')
             if outcome in ('no_tire_visible','unassessable') and label not in ('unassessable','pending'):
                 abort(400,'The image outcome disagrees with a region finding.')
+            damage_boxes = r.get('damage_boxes', [])
+            if (not isinstance(damage_boxes, list) or len(damage_boxes) > 25
+                    or (damage_boxes and label != 'visible_defect')):
+                abort(400, 'Damage boxes belong to a region marked visible defect.')
+            localized = []
+            for damage in damage_boxes:
+                if not isinstance(damage, dict):
+                    abort(400, 'Invalid damage box.')
+                coords = damage.get('box')
+                if (not isinstance(coords, list) or len(coords) != 4
+                        or any(type(value) is not int for value in coords)
+                        or not (box[0] <= coords[0] < coords[2] <= box[2]
+                                and box[1] <= coords[1] < coords[3] <= box[3])
+                        or any(item['box'] == coords for item in localized)):
+                    abort(400, 'Each unique damage box must fit inside its tire region.')
+                localized.append(dict(box=coords, defect_event_id=field(damage, 'defect_event_id')))
             seen.add(key)
-            clean['regions'].append(dict(id=key,box=box,label=label,**{k:field(r,k) for k in REGION_FIELDS}))
+            clean['regions'].append(dict(id=key, box=box, label=label, damage_boxes=localized,
+                                         **{k:field(r,k) for k in REGION_FIELDS}))
         if not base.keys()<=seen or (outcome=='tires_reviewed' and not regions):
             abort(400,'Keep all candidate regions and mark any additional tires.')
         with closing(sqlite3.connect(database)) as db, db:
@@ -132,10 +149,12 @@ def create_app(data=DATA, database=None, *, photo_batch=None, reviewer_id=None):
 
     @app.get('/export/<kind>.csv')
     def export(kind):
-        if kind not in ('photos','regions'): abort(404)
+        if kind not in ('photos', 'regions', 'damage'): abort(404)
         fields = ['source_photo','outcome',*PHOTO_FIELDS]
         if kind=='regions':
             fields += ['region_id','origin','x1','y1','x2','y2','label',*REGION_FIELDS]
+        if kind == 'damage':
+            fields += ['region_id', 'physical_tire_id', 'class', 'x1', 'y1', 'x2', 'y2', 'defect_event_id']
         buf = io.StringIO(newline='')
         writer = csv.DictWriter(buf,fieldnames=fields)
         writer.writeheader()
@@ -146,11 +165,19 @@ def create_app(data=DATA, database=None, *, photo_batch=None, reviewer_id=None):
                 row = dict(source_photo=p,outcome=doc['outcome'],**{k:doc[k] for k in PHOTO_FIELDS})
                 if kind=='photos':
                     writer.writerow(row)
-                else:
+                elif kind == 'regions':
                     for r in doc['regions']:
                         writer.writerow(dict(row,region_id=r['id'],origin='manual' if r['id'].startswith('manual-') else 'candidate',
                                              **dict(zip(('x1','y1','x2','y2'),r['box'])),label=r['label'],
                                              **{k:r.get(k,'') for k in REGION_FIELDS}))
+                elif doc['outcome'] == 'tires_reviewed':
+                    for region in doc['regions']:
+                        for damage in region.get('damage_boxes', []):
+                            writer.writerow({**row, 'region_id': region['id'],
+                                             'physical_tire_id': region['physical_tire_id'],
+                                             'class': 'tire_sidewall_cut_or_crack',
+                                             **dict(zip(('x1', 'y1', 'x2', 'y2'), damage['box'])),
+                                             'defect_event_id': damage['defect_event_id']})
         return Response(buf.getvalue(),mimetype='text/csv',headers={'Content-Disposition':f'attachment; filename=fleet-{kind}.csv'})
     return app
 

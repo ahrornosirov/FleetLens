@@ -13,11 +13,12 @@
 <header class="masthead">
   <a class="brand" href="/" aria-label="FleetLens home"><i class="brandmark" aria-hidden="true"></i>FleetLens</a>
   <a class="current" href="#desk" aria-current="page">Inspections</a>
-  <span class="workspace-label">Local workspace</span>
+  <span class="workspace-label">{{ 'Classroom demo · Tire v2' if config.SHOWCASE else 'Tire v2 experiment' if config.TIRE_V2 else 'Local workspace' }}</span>
 </header>
 <main>
   <p class="path">Fleet operations <span aria-hidden="true">/</span> Inspections</p>
   <div class="page-heading"><h1>Pre-trip inspections</h1><button class="primary" id="new-button">+ New inspection</button></div>
+  {% if config.SHOWCASE %}<p class="demo-note">Staged examples from different sources. Changes last until the demo server stops. Export to keep a copy.</p>{% endif %}
   <div class="filters" role="group" aria-label="Filter inspection queue">
     <button data-filter="all" aria-pressed="true">All inspections <b id="total-stat">0</b></button>
     <button data-filter="pending" aria-pressed="false">Awaiting review <b id="pending-stat">0</b></button>
@@ -32,6 +33,11 @@
     <section class="review" id="review-panel" aria-label="Inspection details"></section>
   </div>
 </main>
+<dialog id="region-dialog" aria-labelledby="region-title">
+  <form method="dialog"><button class="secondary">Close</button><h2 id="region-title"></h2></form>
+  <p id="region-message"></p>
+  <canvas id="region-image" role="img" aria-label="Selected region from the inspection photo"></canvas>
+</dialog>
 <dialog id="new-dialog" aria-labelledby="new-title">
   <form id="new-form">
     <h2 id="new-title">New inspection</h2>

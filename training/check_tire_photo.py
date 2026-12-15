@@ -9,15 +9,30 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
+from photo_orientation import distinct_boxes, mirror_box, paired_views, remove_group_boxes
 from tire_condition_baseline import FEATURES, IMAGE_SIZE, LAYERS
 
 BASE = Path(__file__).resolve().parent
 WHEELS = BASE / 'runs/pti-wheel-finetune-v1/weights/best.pt'
 CLASSIFIER = BASE / 'runs/tire-condition-pilot/classifier.npz'
+PAIRED_CLASSIFIER = BASE / 'runs/tire-paired-v2/classifier.npz'
 PILOT_THRESHOLD = .5
 
 
-def extract_tire_regions(path):
+def detect_wheels(model, photos):
+    return [[(0, box, score)
+             for box, score in zip(result.boxes.xyxyn.tolist(), result.boxes.conf.tolist(), strict=True)]
+            for result in model.predict(list(photos), imgsz=448, conf=.25, iou=.5,
+                                        max_det=20, device='cpu', verbose=False)]
+
+
+def distinct_wheels(views):
+    original, mirrored = views
+    merged = original + [(cls, mirror_box(box), score) for cls, box, score in mirrored]
+    return distinct_boxes(remove_group_boxes(merged), overlap=.50)[:20]
+
+
+def extract_tire_regions(path, *, paired=False, closeup=False):
     os.environ.setdefault('YOLO_CONFIG_DIR', str(BASE / 'runs/.yolo-config'))
     os.environ.setdefault('MPLCONFIGDIR', str(BASE / 'runs/.mpl'))
     os.environ.setdefault('YOLO_OFFLINE', 'true')
@@ -27,11 +42,20 @@ def extract_tire_regions(path):
     torch.set_num_threads(4)
     with Image.open(path) as source:
         photo = ImageOps.exif_transpose(source).convert('RGB')
+    wheels = YOLO(str(WHEELS))
+    if paired:
+        views, reversed_order = paired_views(photo)
+        photo = views[0]
+        detections = distinct_wheels(detect_wheels(wheels, views))
+    else:
+        detections, = detect_wheels(wheels, (photo,))
+    if closeup:
+        if detections or not paired:
+            raise ValueError('Close-up retry requires a paired check with no wheel detections.')
+        detections = [(0, (0., 0., 1., 1.), None)]
     width, height = photo.size
-    prediction = YOLO(str(WHEELS)).predict(photo, imgsz=448, conf=.25, iou=.5,
-                                          max_det=20, device='cpu', verbose=False)[0]
     tires, inputs = [], []
-    for left, top, right, bottom in prediction.boxes.xyxyn.tolist():
+    for _, (left, top, right, bottom), _ in detections:
         box_width, box_height = (right - left) * width, (bottom - top) * height
         x1 = max(0, math.floor(left * width - .08 * box_width))
         y1 = max(0, math.floor(top * height - .08 * box_height))
@@ -57,12 +81,21 @@ def extract_tire_regions(path):
         extractor = YOLO(str(FEATURES))
         for start in range(0, len(inputs), 8):
             batch = inputs[start:start + 8]
-            vectors = extractor.embed([crop for _, crop in batch], embed=list(LAYERS),
+            crops = [crop for _, crop in batch]
+            if paired:
+                crops += [ImageOps.mirror(crop) for crop in crops]
+            vectors = extractor.embed(crops, embed=list(LAYERS),
                                       imgsz=IMAGE_SIZE, device='cpu', verbose=False)
-            if len(vectors) != len(batch):
+            if len(vectors) != len(crops):
                 raise ValueError('Embedding/image count mismatch.')
-            for (index, _), vector in zip(batch, vectors):
+            if paired:
+                vectors = [(vector + other) / 2
+                           for vector, other in zip(vectors[:len(batch)], vectors[len(batch):], strict=True)]
+            for (index, _), vector in zip(batch, vectors, strict=True):
                 embedded.append((index, vector.float().cpu().numpy()))
+    if paired and reversed_order:
+        for tire in tires:
+            tire['box'] = mirror_box(tire['box'])
     return tires, embedded
 
 
@@ -89,14 +122,35 @@ def classify_regions(regions, embedded, weights, model_name):
             'model': model_name, 'threshold': PILOT_THRESHOLD, 'tires': tires}
 
 
-def score_photo(path):
-    weights = load_classifier(CLASSIFIER, hashlib.sha256(FEATURES.read_bytes()).hexdigest())
-    regions, embedded = extract_tire_regions(path)
-    return classify_regions(regions, embedded, weights, 'tire-condition-pilot')
+def score_photo(path, *, paired=False, tire_v2=False, closeup=False):
+    if closeup and not tire_v2:
+        raise ValueError('Close-up retry is only available in tire v2.')
+    paired = paired or tire_v2
+    classifier = PAIRED_CLASSIFIER if tire_v2 else CLASSIFIER
+    feature_hash = hashlib.sha256(FEATURES.read_bytes()).hexdigest()
+    weights = load_classifier(classifier, feature_hash)
+    regions, embedded = extract_tire_regions(path, paired=paired, closeup=closeup)
+    model = 'tire-paired-v2' if tire_v2 else 'tire-condition-pilot'
+    result = classify_regions(regions, embedded, weights, model)
+    if paired:
+        result['inference_method'] = 'paired_views_v2' if tire_v2 else 'paired_views_v1'
+    if closeup:
+        result['region_source'] = 'reviewer_confirmed_closeup'
+        result['detected_wheels'] = 0
+    result['artifact_hashes'] = {
+        'wheel_checkpoint': hashlib.sha256(WHEELS.read_bytes()).hexdigest(),
+        'feature_checkpoint': feature_hash,
+        'classifier': hashlib.sha256(classifier.read_bytes()).hexdigest(),
+    }
+    return result
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('photo', type=Path)
-    result = score_photo(parser.parse_args().photo)
+    parser.add_argument('--paired-views', action='store_true', help='Evaluate the paired-view candidate.')
+    parser.add_argument('--tire-v2', action='store_true', help='Use the retrained paired tire classifier.')
+    parser.add_argument('--tire-closeup', action='store_true', help='Confirm a single tire fills a photo with no wheel detected.')
+    args = parser.parse_args()
+    result = score_photo(args.photo, paired=args.paired_views, tire_v2=args.tire_v2, closeup=args.tire_closeup)
     print(json.dumps(result, allow_nan=False))

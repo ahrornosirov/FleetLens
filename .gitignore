@@ -6,6 +6,10 @@ __pycache__/
 .DS_Store
 .codex/
 .playwright-cli/
+/output/playwright/
+/outputs/*/FleetLens_*Review.xlsx
+.env
+.env.*
 
 # Runtime app state, session secrets, and local databases
 instance/
@@ -21,6 +25,8 @@ training/prepared*/
 *environment-lock.txt
 *.rar
 *.zip
+!/outputs/FleetLens/FleetLens_Presentation_Overleaf.zip
+!/outputs/FleetLens/FleetLens_Project_Report_Overleaf.zip
 *.whl
 *.pt
 *.pth

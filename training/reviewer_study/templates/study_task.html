@@ -8,10 +8,13 @@
 <section id="work" hidden><div class="photos">
 {% for photo in photos %}<article><h2>Photo {{ loop.index }}</h2>
 <div class="zoom" tabindex="0" role="button" aria-label="Expand photo {{ loop.index }}"><img alt="Driver submission, photo {{ loop.index }}" src="{{ url_for('image',photo_id=photo.id) }}">
-{% if task.arm=='assisted' and photo.check %}{% for tire in photo.check.tires %}{% set b=tire.box %}<span class="box" style="left:{{ 100*b[0] }}%;top:{{ 100*b[1] }}%;width:{{ 100*(b[2]-b[0]) }}%;height:{{ 100*(b[3]-b[1]) }}%">{{ loop.index }}</span>{% endfor %}{% endif %}</div>
+{% if task.arm=='assisted' and photo.check %}{% for tire in photo.check.tires %}{% set b=tire.box %}<span class="box" style="left:{{ 100*b[0] }}%;top:{{ 100*b[1] }}%;width:{{ 100*(b[2]-b[0]) }}%;height:{{ 100*(b[3]-b[1]) }}%">{{ loop.index }}</span>{% endfor %}{% endif %}
+{% if task.arm=='assisted' and photo.body %}{% for box in photo.body.detections %}{% set b=box.box %}<span class="box body-box" style="left:{{ 100*b[0] }}%;top:{{ 100*b[1] }}%;width:{{ 100*(b[2]-b[0]) }}%;height:{{ 100*(b[3]-b[1]) }}%">B{{ loop.index }}</span>{% endfor %}{% endif %}</div>
 {% if task.arm=='assisted' %}{% if photo.flags %}<p>{{ photo.flags|join(' · ') }}</p>{% endif %}
-{% if not photo.check %}<p>Tire check unavailable for this photo.</p>{% elif not photo.check.tires %}<p>No tire region located.</p>{% else %}
-<ol>{% for tire in photo.check.tires %}<li>{% if tire.status=='possible_damage' %}Possible visible damage{% elif tire.status=='insufficient' %}{{ tire.reason or 'Crop insufficient for scoring' }}{% else %}Below pilot alert threshold{% endif %}</li>{% endfor %}</ol>{% endif %}{% endif %}
+{% if photo.check and not photo.check.tires %}<p>No tire region located.</p>{% elif photo.check %}
+<ol>{% for tire in photo.check.tires %}<li>{% if tire.status=='possible_damage' %}Possible visible damage{% elif tire.status=='insufficient' %}{{ tire.reason or 'Crop insufficient for scoring' }}{% else %}Below pilot alert threshold{% endif %}</li>{% endfor %}</ol>{% endif %}
+{% if photo.body %}{% if photo.body.detections %}<ol>{% for box in photo.body.detections %}<li>B{{ loop.index }} · Possible {{ 'dent' if box.kind=='body_dent' else 'scratch' }}</li>{% endfor %}</ol>{% else %}<p>No experimental body alert.</p>{% endif %}{% endif %}
+{% endif %}
 </article>{% endfor %}</div>
 <form id="decision" data-endpoint="{{ url_for('finish',task_id=task.id) }}" data-token="{{ csrf }}" data-key="{{ task.reviewer }}-{{ task.id }}-{{ csrf }}">
 <label>Inspection action<select required name="decision"><option value="">Choose an action</option>

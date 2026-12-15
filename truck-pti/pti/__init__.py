@@ -10,13 +10,14 @@ from threading import BoundedSemaphore
 import uuid
 import warnings
 from datetime import date, datetime, timezone
+from contextlib import closing
 from pathlib import Path
 
 from flask import Flask, abort, g, jsonify, render_template, request, send_from_directory, session
 from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
 from werkzeug.exceptions import HTTPException
 
-from . import checklist, tire_check
+from . import body_check, checklist, maintenance, tire_check
 
 COMPONENTS = {
     'tires_wheels': 'Tires and wheels',
@@ -24,7 +25,10 @@ COMPONENTS = {
     'lights_reflectors': 'Lights and reflectors',
     'mirrors_glass': 'Mirrors and glass',
 }
-FINDINGS = {'unreviewed', 'no_visible_issue', 'possible_defect', 'recapture'}
+CORE_COMPONENTS = tuple(COMPONENTS)
+COMPONENTS.update(air_connections='Trailer air connections', electrical='Trailer electrical socket',
+                  landing_gear='Trailer landing gear')
+FINDINGS = {'unreviewed', 'no_visible_issue', 'possible_defect', 'recapture', 'unassessable'}
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS inspections (
  id TEXT PRIMARY KEY, truck_id TEXT NOT NULL, inspection_date TEXT NOT NULL,
@@ -48,6 +52,9 @@ CREATE TABLE IF NOT EXISTS view_requests (
  PRIMARY KEY(inspection_id,view_key)
 );
 CREATE TABLE IF NOT EXISTS tire_checks (
+ photo_id TEXT PRIMARY KEY REFERENCES photos(id), result TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS body_checks (
  photo_id TEXT PRIMARY KEY REFERENCES photos(id), result TEXT NOT NULL
 );
 '''
@@ -79,9 +86,13 @@ def create_app(test_config=None):
     app = Flask(__name__, instance_relative_config=True)
     data_dir = Path(os.environ.get('PTI_DATA_DIR', Path(__file__).resolve().parent.parent / 'instance'))
     app.config.update(DATA_DIR=data_dir, MAX_CONTENT_LENGTH=40 * 1024 * 1024,
-                      SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict')
+                      PAIRED_VIEWS=False, TIRE_V2=False, SHOWCASE=False, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict')
     if test_config:
         app.config.update(test_config)
+    # Ports share browser cookies. Keep the different local workspaces independent.
+    if 'SESSION_COOKIE_NAME' not in (test_config or {}):
+        app.config['SESSION_COOKIE_NAME'] = 'pti_' + hashlib.sha256(
+            str(Path(app.config['DATA_DIR']).resolve()).encode()).hexdigest()[:12]
     data_dir = Path(app.config['DATA_DIR']).resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
     uploads = data_dir / 'uploads'
@@ -93,7 +104,7 @@ def create_app(test_config=None):
     app.secret_key = key_path.read_bytes()
     model_slot = BoundedSemaphore(1)
     database = data_dir / 'pti.sqlite3'
-    with sqlite3.connect(database) as conn:
+    with closing(sqlite3.connect(database)) as conn, conn:
         conn.executescript(SCHEMA)
 
     def db():
@@ -136,33 +147,45 @@ def create_app(test_config=None):
     def report(inspection_id):
         result = get_inspection(inspection_id)
         photos = [dict(row) for row in db().execute(
-            '''SELECT photos.*, COALESCE(photo_views.view_key,'') AS view_key, tire_checks.result AS tire_check FROM photos
+            '''SELECT photos.*, COALESCE(photo_views.view_key,'') AS view_key, CASE WHEN photos.component='tires_wheels' THEN tire_checks.result END AS tire_check,
+                      CASE WHEN photos.component='body_panels' THEN body_checks.result END AS body_check
+               FROM photos
                LEFT JOIN photo_views ON photo_views.photo_id=photos.id
                LEFT JOIN tire_checks ON tire_checks.photo_id=photos.id
+               LEFT JOIN body_checks ON body_checks.photo_id=photos.id
                WHERE inspection_id=? ORDER BY photos.rowid''', (inspection_id,))]
         for photo in photos:
             photo['quality'] = json.loads(photo['quality'])
             if photo['tire_check']:
                 photo['tire_check'] = json.loads(photo['tire_check'])
+            if photo['body_check']:
+                photo['body_check'] = json.loads(photo['body_check'])
             photo['url'] = '/media/' + photo['filename']
         assigned = {photo['component'] for photo in photos}
-        missing = [key for key in COMPONENTS if key not in assigned]
+        missing = [key for key in CORE_COMPONENTS if key not in assigned]
         pending = sum(p['finding'] == 'unreviewed' or not p['component'] for p in photos)
-        needs_attention = bool(missing or any(p['quality']['flags'] or p['finding'] in {'possible_defect', 'recapture'} for p in photos))
+        needs_attention = bool(missing or any(p['quality']['flags'] or p['finding'] in {'possible_defect', 'recapture', 'unassessable'} for p in photos))
         profile = db().execute('SELECT profile FROM inspection_checklists WHERE inspection_id=?', (inspection_id,)).fetchone()
         view_checklist = None
         if profile:
             requests = dict(db().execute('SELECT view_key,instruction FROM view_requests WHERE inspection_id=?', (inspection_id,)))
-            view_checklist = checklist.summarize(photos, requests)
+            view_checklist = checklist.summarize(photos, requests, profile['profile'])
             needs_attention |= any(item['status'] != 'reviewed_view' for item in view_checklist['items'])
         tire_alerts = [dict(photo_id=p['id'], areas=[i for i,t in enumerate(p['tire_check']['tires'], 1)
                                                      if t['status']=='possible_damage'])
                        for p in photos if p['tire_check'] and any(t['status']=='possible_damage' for t in p['tire_check']['tires'])]
-        result.update(view_checklist=view_checklist, tire_alerts=tire_alerts, photos=photos, missing_components=missing, pending_photos=pending,
+        summary = maintenance.evidence_summary(photos, view_checklist, COMPONENTS)
+        model_status = 'not_trained'
+        if any(p['body_check'] for p in photos):
+            model_status = 'experimental_body_screen'
+        if any(p['tire_check'] for p in photos):
+            model_status = 'experimental_tire_and_body_screen' if any(
+                p['body_check'] for p in photos) else 'experimental_tire_screen'
+        result.update(maintenance_report=summary, view_checklist=view_checklist, tire_alerts=tire_alerts, photos=photos, missing_components=missing, pending_photos=pending,
                       status='reviewed' if result['reviewed'] else 'needs_review',
-                      attention_required=bool(needs_attention or tire_alerts),
-                      model_status='experimental_tire_screen' if any(p['tire_check'] for p in photos) else 'not_trained',
-                      scope='Reviewer findings, photo quality hints, and optional experimental tire scores. A physical inspection establishes roadworthiness.',
+                      attention_required=bool(pending or needs_attention or summary['model_cue_photos'] or summary['insufficient_photos']),
+                      model_status=model_status,
+                      scope='Reviewer findings, photo quality hints, and optional experimental model cues. A physical inspection establishes roadworthiness.',
                       coverage_scope=('Reviewer-assigned primary views on a provisional two-axle straight truck checklist.' if profile
                                       else 'Component groups only. Does not establish coverage of every tire, side, or required vehicle-specific view.'))
         return result
@@ -189,8 +212,11 @@ def create_app(test_config=None):
 
     @app.get('/api/config')
     def config():
-        return jsonify(components=COMPONENTS, checklist_profile=checklist.PROFILE, checklist_label=checklist.PROFILE_LABEL, tire_check_available=tire_check.available(),
-                       model_status='experimental_tire_screen' if tire_check.available() else 'not_trained')
+        available = tire_check.available(tire_v2=app.config['TIRE_V2'])
+        return jsonify(components=COMPONENTS, core_components=CORE_COMPONENTS, showcase=app.config['SHOWCASE'], checklist_profile=checklist.PROFILE, checklist_label=checklist.PROFILE_LABEL,
+                       tire_check_available=available, tire_v2=app.config['TIRE_V2'],
+                       body_check_available=body_check.available(),
+                       model_status='experimental_tire_screen' if available else 'not_trained')
 
     @app.get('/api/inspections')
     def inspections():
@@ -207,7 +233,7 @@ def create_app(test_config=None):
         except ValueError:
             abort(400, 'Use a valid inspection date.')
         profile = text_field(payload, 'checklist_profile', 40)
-        if profile not in ('', checklist.PROFILE):
+        if profile and profile not in checklist.PROFILES:
             abort(400, 'Choose a supported photo checklist.')
         identifier = uuid.uuid4().hex
         db().execute('INSERT INTO inspections (id,truck_id,inspection_date,created_at) VALUES (?,?,?,?)',
@@ -221,10 +247,15 @@ def create_app(test_config=None):
     def set_checklist(inspection_id):
         get_inspection(inspection_id)
         profile = text_field(json_payload(), 'profile', 40, True)
-        if profile != checklist.PROFILE:
+        if profile not in checklist.PROFILES:
             abort(400, 'Choose a supported photo checklist.')
-        inserted = db().execute('INSERT OR IGNORE INTO inspection_checklists VALUES (?,?)', (inspection_id, profile))
-        if inserted.rowcount:
+        db().execute('BEGIN IMMEDIATE')
+        current = db().execute('SELECT profile FROM inspection_checklists WHERE inspection_id=?',
+                               (inspection_id,)).fetchone()
+        if current and current['profile'] == checklist.PROFILE and profile == checklist.LEGACY_PROFILE:
+            abort(400, 'This inspection already uses the updated checklist.')
+        if not current or current['profile'] != profile:
+            db().execute('INSERT OR REPLACE INTO inspection_checklists VALUES (?,?)', (inspection_id, profile))
             db().execute('UPDATE inspections SET reviewed=0 WHERE id=?', (inspection_id,))
         db().commit()
         return jsonify(report(inspection_id))
@@ -233,13 +264,15 @@ def create_app(test_config=None):
     def save_request(inspection_id, view_key):
         payload = json_payload()
         instruction = text_field(payload, 'instruction', 500)
-        if 'instruction' not in payload or view_key not in checklist.VIEWS:
+        if 'instruction' not in payload:
             abort(400, 'Choose a checklist view and provide a retake instruction.')
         db().execute('BEGIN IMMEDIATE')
         current = report(inspection_id)
         if not current['view_checklist']:
             abort(400, 'Apply the pilot checklist before recording a request.')
-        item = next(i for i in current['view_checklist']['items'] if i['key'] == view_key)
+        item = next((i for i in current['view_checklist']['items'] if i['key'] == view_key), None)
+        if not item:
+            abort(400, 'Choose a view on the current checklist.')
         if instruction and item['status'] == 'reviewed_view':
             abort(400, 'This view has usable evidence. Mark an unusable photo for retake first.')
         if instruction != (item['instruction'] or ''):
@@ -310,18 +343,33 @@ def create_app(test_config=None):
 
     @app.post('/api/photos/<photo_id>/tire-check')
     def run_tire_check(photo_id):
-        row = db().execute('SELECT filename FROM photos WHERE id=?', (photo_id,)).fetchone()
+        row = db().execute('SELECT filename,component,inspection_id FROM photos WHERE id=?', (photo_id,)).fetchone()
         if row is None:
             abort(404, 'Photo not found.')
+        if row['component'] != 'tires_wheels':
+            abort(400, 'Assign and save this photo as Tires and wheels first.')
+        closeup = request.is_json and json_payload().get('confirm_single_tire_closeup') is True
+        if closeup and (not app.config['TIRE_V2'] or row['component'] != 'tires_wheels'):
+            abort(400, 'Close-up retry requires a saved tire photo in the v2 workspace.')
         existing = db().execute('SELECT result FROM tire_checks WHERE photo_id=?', (photo_id,)).fetchone()
         if existing:
-            return jsonify(json.loads(existing['result']))
-        if not tire_check.available():
+            cached = json.loads(existing['result'])
+            if (cached.get('model') == 'tire-paired-v2') != app.config['TIRE_V2']:
+                abort(409, 'This inspection uses a different tire model. Open its original workspace.')
+            if not closeup or cached.get('region_source') == 'reviewer_confirmed_closeup':
+                return jsonify(cached)
+            if cached['tires'] or cached['status'] != 'insufficient':
+                abort(409, 'Retry only when the detector found no wheels.')
+        elif closeup:
+            abort(409, 'Run the wheel detector first.')
+        if not tire_check.available(tire_v2=app.config['TIRE_V2']):
             abort(503, 'The local tire model is unavailable. Continue with manual review.')
         if not model_slot.acquire(blocking=False):
             abort(503, 'A tire check is already running. Try again when it finishes.')
         try:
-            result = tire_check.analyze(uploads / row['filename'])
+            result = tire_check.analyze(uploads / row['filename'], paired=app.config['PAIRED_VIEWS'],
+                                        tire_v2=app.config['TIRE_V2'], closeup=closeup)
+            db().execute('UPDATE inspections SET reviewed=0 WHERE id=?', (row['inspection_id'],))
             db().execute('INSERT OR REPLACE INTO tire_checks (photo_id,result) VALUES (?,?)',
                          (photo_id, json.dumps(result)))
             db().commit()
@@ -329,6 +377,32 @@ def create_app(test_config=None):
         except (OSError, subprocess.SubprocessError, ValueError, IndexError) as error:
             app.logger.warning('Tire check failed for photo %s (%s)', photo_id, type(error).__name__)
             abort(503, 'The tire check could not finish. Review the photo or try again.')
+        finally:
+            model_slot.release()
+
+    @app.post('/api/photos/<photo_id>/body-check')
+    def run_body_check(photo_id):
+        row = db().execute('SELECT filename, component, inspection_id FROM photos WHERE id=?', (photo_id,)).fetchone()
+        if row is None:
+            abort(404, 'Photo not found.')
+        if row['component'] != 'body_panels':
+            abort(400, 'Assign and save this photo as Body panels first.')
+        if not model_slot.acquire(blocking=False):
+            abort(503, 'A photo check is already running. Try again when it finishes.')
+        try:
+            existing = db().execute('SELECT result FROM body_checks WHERE photo_id=?', (photo_id,)).fetchone()
+            if existing:
+                return jsonify(json.loads(existing['result']))
+            if not body_check.available():
+                abort(503, 'The local body model is unavailable. Continue with manual review.')
+            result = body_check.analyze(uploads / row['filename'], paired=app.config['PAIRED_VIEWS'])
+            db().execute('UPDATE inspections SET reviewed=0 WHERE id=?', (row['inspection_id'],))
+            db().execute('INSERT INTO body_checks (photo_id,result) VALUES (?,?)', (photo_id, json.dumps(result)))
+            db().commit()
+            return jsonify(result)
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError, AttributeError, TypeError) as error:
+            app.logger.warning('Body check failed for photo %s (%s)', photo_id, type(error).__name__)
+            abort(503, 'The body check could not finish. Review the photo or try again.')
         finally:
             model_slot.release()
 
@@ -347,7 +421,8 @@ def create_app(test_config=None):
             view_key = text_field(payload, 'view_key', 40)
             if view_key:
                 profile = db().execute('SELECT profile FROM inspection_checklists WHERE inspection_id=?', (row['inspection_id'],)).fetchone()
-                if not profile or view_key not in checklist.VIEWS or checklist.VIEWS[view_key][1] != component:
+                views = checklist.PROFILES[profile['profile']] if profile else {}
+                if view_key not in views or views[view_key][1] != component:
                     abort(400, 'Choose a view that matches the component and inspection checklist.')
                 db().execute('INSERT OR REPLACE INTO photo_views VALUES (?,?)', (photo_id,view_key))
             else:

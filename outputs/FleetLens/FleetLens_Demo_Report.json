@@ -1,0 +1,298 @@
+{
+  "attention_required": true,
+  "coverage_scope": "Component groups only. Does not establish coverage of every tire, side, or required vehicle-specific view.",
+  "created_at": "2026-12-15T18:18:17.300111+00:00",
+  "id": "97a198995cd94d7b9b57bf784647e638",
+  "inspection_date": "2026-12-15",
+  "maintenance_report": {
+    "concerns": 0,
+    "evidence": [
+      {
+        "component": "Tires and wheels",
+        "filename": "B1-P10.jpg",
+        "incomplete_tire_check": false,
+        "model_cues": [
+          {
+            "action": "Inspect the highlighted tire surface.",
+            "box": [
+              0.0125,
+              0.06953125,
+              0.5458333333333333,
+              0.86796875
+            ],
+            "label": "Tire area 2",
+            "score": 0.547868,
+            "source": "tire"
+          },
+          {
+            "action": "Inspect the highlighted tire surface.",
+            "box": [
+              0.0,
+              0.3546875,
+              0.4583333333333333,
+              1.0
+            ],
+            "label": "Tire area 3",
+            "score": 0.674055,
+            "source": "tire"
+          }
+        ],
+        "model_status": "candidate_found",
+        "photo_id": "78b4f3ef509e4c48a8fd8ca2b0314ff9",
+        "photo_url": "/media/78b4f3ef509e4c48a8fd8ca2b0314ff9.jpg",
+        "quality_flags": [],
+        "reviewer_finding": "unreviewed",
+        "reviewer_notes": "Two boxes overlap on the left. Check the right tire separately.",
+        "suggested_action": "Record a reviewer finding.",
+        "view": null
+      },
+      {
+        "component": "Body panels",
+        "filename": "B2-P06.jpg",
+        "incomplete_tire_check": false,
+        "model_cues": [
+          {
+            "action": "Review the experimental box on the photo.",
+            "box": [
+              0.5967225432395935,
+              0.22744902968406677,
+              0.6443933844566345,
+              0.26514187455177307
+            ],
+            "label": "Scratch 1",
+            "score": 0.37826141715049744,
+            "source": "body"
+          },
+          {
+            "action": "Review the experimental box on the photo.",
+            "box": [
+              0.5843789875507355,
+              0.5010621547698975,
+              0.6338787972927094,
+              0.5480959415435791
+            ],
+            "label": "Scratch 2",
+            "score": 0.34619930386543274,
+            "source": "body"
+          },
+          {
+            "action": "Review the experimental box on the photo.",
+            "box": [
+              0.5928878784179688,
+              0.0027298927307128906,
+              0.7564297169446945,
+              0.15330389142036438
+            ],
+            "label": "Dent 3",
+            "score": 0.32262691855430603,
+            "source": "body"
+          }
+        ],
+        "model_status": "candidate_found",
+        "photo_id": "f83ceea50a1c4482a3ea058c1a65a0e4",
+        "photo_url": "/media/f83ceea50a1c4482a3ea058c1a65a0e4.jpg",
+        "quality_flags": [],
+        "reviewer_finding": "unreviewed",
+        "reviewer_notes": "Review the panel marks against the original image.",
+        "suggested_action": "Record a reviewer finding.",
+        "view": null
+      },
+      {
+        "component": "Trailer landing gear",
+        "filename": "B2-P05.jpg",
+        "incomplete_tire_check": false,
+        "model_cues": [],
+        "model_status": "manual_review",
+        "photo_id": "199f4380a26d4c2ba46fbb21da83f0fe",
+        "photo_url": "/media/199f4380a26d4c2ba46fbb21da83f0fe.jpg",
+        "quality_flags": [],
+        "reviewer_finding": "recapture",
+        "reviewer_notes": "Staged request for a second angle of the landing gear.",
+        "suggested_action": "Request another photo.",
+        "view": null
+      }
+    ],
+    "follow_ups": [
+      {
+        "instruction": "Request another photo.",
+        "kind": "retake",
+        "label": "B2-P05.jpg",
+        "photo_ids": [
+          "199f4380a26d4c2ba46fbb21da83f0fe"
+        ],
+        "view_key": ""
+      }
+    ],
+    "insufficient_photos": 0,
+    "model_cue_photos": 2
+  },
+  "missing_components": [
+    "lights_reflectors",
+    "mirrors_glass"
+  ],
+  "model_status": "experimental_tire_and_body_screen",
+  "notes": "Staged examples from two batches. The date is the rehearsal date. Vehicle identity and technician findings are unknown.",
+  "pending_photos": 2,
+  "photos": [
+    {
+      "body_check": null,
+      "component": "tires_wheels",
+      "digest": "2154576c887bc627054fde637693af6e756fe767a48440c398654e51d0a28c56",
+      "filename": "78b4f3ef509e4c48a8fd8ca2b0314ff9.jpg",
+      "finding": "unreviewed",
+      "id": "78b4f3ef509e4c48a8fd8ca2b0314ff9",
+      "inspection_id": "97a198995cd94d7b9b57bf784647e638",
+      "notes": "Two boxes overlap on the left. Check the right tire separately.",
+      "original_name": "B1-P10.jpg",
+      "quality": {
+        "brightness": 107.6,
+        "edge_variance": 1927.0,
+        "flags": [],
+        "height": 1280,
+        "method": "uncalibrated capture heuristics",
+        "width": 960
+      },
+      "tire_check": {
+        "artifact_hashes": {
+          "classifier": "812c70ac7539612840fe507cde3c501c25a18e243289533eb3c7cfa08005dc72",
+          "feature_checkpoint": "0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1",
+          "wheel_checkpoint": "1cc2d973fcc52d1547fa8623fc4ddacc48a6fac51d027e2d2809a71c44a416cf"
+        },
+        "inference_method": "paired_views_v2",
+        "model": "tire-paired-v2",
+        "status": "completed",
+        "threshold": 0.5,
+        "tires": [
+          {
+            "box": [
+              0.29583333333333334,
+              0.0,
+              1.0,
+              1.0
+            ],
+            "score": 0.341944,
+            "status": "review_required"
+          },
+          {
+            "box": [
+              0.0125,
+              0.06953125,
+              0.5458333333333333,
+              0.86796875
+            ],
+            "score": 0.547868,
+            "status": "possible_damage"
+          },
+          {
+            "box": [
+              0.0,
+              0.3546875,
+              0.4583333333333333,
+              1.0
+            ],
+            "score": 0.674055,
+            "status": "possible_damage"
+          }
+        ]
+      },
+      "url": "/media/78b4f3ef509e4c48a8fd8ca2b0314ff9.jpg",
+      "view_key": ""
+    },
+    {
+      "body_check": {
+        "checkpoint_sha256": "6fb948e064e66b000edb694c353adf99e68157a5448e801b57b9a575b3f85f95",
+        "detections": [
+          {
+            "box": [
+              0.5967225432395935,
+              0.22744902968406677,
+              0.6443933844566345,
+              0.26514187455177307
+            ],
+            "confidence": 0.37826141715049744,
+            "kind": "body_scratch"
+          },
+          {
+            "box": [
+              0.5843789875507355,
+              0.5010621547698975,
+              0.6338787972927094,
+              0.5480959415435791
+            ],
+            "confidence": 0.34619930386543274,
+            "kind": "body_scratch"
+          },
+          {
+            "box": [
+              0.5928878784179688,
+              0.0027298927307128906,
+              0.7564297169446945,
+              0.15330389142036438
+            ],
+            "confidence": 0.32262691855430603,
+            "kind": "body_dent"
+          }
+        ],
+        "inference_method": "paired_views_v1",
+        "model": "body-damage-12ep-v2",
+        "status": "completed",
+        "threshold": 0.25
+      },
+      "component": "body_panels",
+      "digest": "bbb4925f3b06e3476cac5b7a8fc608ecd0658a8ac4508ae9140f3510b469aa58",
+      "filename": "f83ceea50a1c4482a3ea058c1a65a0e4.jpg",
+      "finding": "unreviewed",
+      "id": "f83ceea50a1c4482a3ea058c1a65a0e4",
+      "inspection_id": "97a198995cd94d7b9b57bf784647e638",
+      "notes": "Review the panel marks against the original image.",
+      "original_name": "B2-P06.jpg",
+      "quality": {
+        "brightness": 156.4,
+        "edge_variance": 1325.9,
+        "flags": [],
+        "height": 1280,
+        "method": "uncalibrated capture heuristics",
+        "width": 960
+      },
+      "tire_check": null,
+      "url": "/media/f83ceea50a1c4482a3ea058c1a65a0e4.jpg",
+      "view_key": ""
+    },
+    {
+      "body_check": null,
+      "component": "landing_gear",
+      "digest": "3227be23b547305d7f359807a93fa2ad0a4f54d67cc7ea24431ebb94a4ef82bb",
+      "filename": "199f4380a26d4c2ba46fbb21da83f0fe.jpg",
+      "finding": "recapture",
+      "id": "199f4380a26d4c2ba46fbb21da83f0fe",
+      "inspection_id": "97a198995cd94d7b9b57bf784647e638",
+      "notes": "Staged request for a second angle of the landing gear.",
+      "original_name": "B2-P05.jpg",
+      "quality": {
+        "brightness": 120.7,
+        "edge_variance": 4543.9,
+        "flags": [],
+        "height": 1280,
+        "method": "uncalibrated capture heuristics",
+        "width": 960
+      },
+      "tire_check": null,
+      "url": "/media/199f4380a26d4c2ba46fbb21da83f0fe.jpg",
+      "view_key": ""
+    }
+  ],
+  "reviewed": 0,
+  "scope": "Reviewer findings, photo quality hints, and optional experimental model cues. A physical inspection establishes roadworthiness.",
+  "status": "needs_review",
+  "tire_alerts": [
+    {
+      "areas": [
+        2,
+        3
+      ],
+      "photo_id": "78b4f3ef509e4c48a8fd8ca2b0314ff9"
+    }
+  ],
+  "truck_id": "01 · PTI examples",
+  "view_checklist": null
+}

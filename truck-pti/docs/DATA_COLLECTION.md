@@ -1,5 +1,31 @@
 # PTI pilot collection and annotation
 
+## Part 3 intake
+
+The [fleet photo manifest](../../training/data/fleet-collection/fleet-photo-manifest.csv) contains the 126 archived photos. The images are distinct by decoded pixel hash. Archive hints suggest 57 wheel-area photos, 60 exterior overviews and 9 connection or undercarriage views. There are 53 photos without a proposed close tire crop, and these still need a review of the original. None of the 126 rows has a verified truck and inspection ID, and the active label desk has zero completed condition reviews. The legacy photos start in the development pool. The `wheel_pilot_split` column records their use in the earlier wheel experiment. The final fleet test has zero assigned photos.
+
+### First collection batch
+
+1. **230085:** Bring over one complete, anonymized driver submission with the inspection date, truck and trailer IDs, and the agreed views. Keep the full submission, including poor or missing views in the inspection record. Also ask for the original filename-to-inspection mapping for the November archive if the fleet can recover it.
+2. **230085 with the tire shop:** Collect a first batch of 10 distinct technician-confirmed tire cuts or cracks. For each case, save one close damage photo and one view showing the wheel or part context. Collect 10 clear comparison views from different tires. Count two angles of the same cut as one defect event.
+3. **230085 with the fleet reviewer:** Collect a first batch of 10 distinct dents or scratches on tractor cabs or trailer panels. Take one close photo and one wider view per defect. Collect 10 clear comparison views showing typical seams, grime or reflections.
+4. **All three students:** Review the ten existing practice photos independently using the [calibration checklist](FLEET_CALIBRATION_CHECKLIST.md). Resolve label disagreements before dividing the remaining archive photos.
+
+These first-batch counts are collection targets. Use the resulting counts per class and physical event to scope training and plan a larger independent test.
+
+### How to add evidence to the manifest
+
+- Add one row per original photo. Paths are relative to the manifest folder. Use stable, anonymized `truck_id`, `trailer_id` and `inspection_id` values from the fleet's records. Keep a consistent `part_id` where the physical part can be identified. A shop photo of a removed tire can have a part ID and a technician reference with its truck ID blank if the shop does not know it.
+- Use `routine_pti` for normal incoming submissions and `shop_enriched` for deliberately collected defect and comparison photos. Preserve the connection between repeated images using the same `defect_event_id`. The automated `view_suggestion` and `draft_close_crops` fields are review hints. Fill `exact_view`, `visibility` and `visible_defect` from actual review.
+- Record the technician's decision separately as `repair_required`, `monitor`, `no_repair_required` or `pending`. Use an anonymized work order reference or signed review note. A single photo row can link to multiple later region annotations when a component has several findings.
+- Leave identity, view and defect fields blank when unknown. Keep unresolved rows in the development pool until the evidence supports an assignment. Preserve originals locally. Record missed required views at inspection level rather than inserting a fake photo row.
+
+### Reserve the final test before training
+
+Collect fresh submissions from identified trucks and trailers that the team can verify were absent from development. Keep linked trucks, trailers, parts and defect events in the same split. If two tractors pulled the same trailer, review the grouping before assigning either one. Treat a relabeled filename, duplicate or crop as another copy of the same evidence. Use routine submissions to estimate false alerts and reviewer time. Use independently held-out shop photos to measure defect detection with extra positives, and report the cohort in the results. Choose thresholds on development data and keep the final test reserved until the model is fixed.
+
+## Collection planning
+
 Start with 30–50 existing photo sets from at least 10 trucks if available. Have a fleet reviewer explain the required views and how they identify an incomplete submission. The first batch determines the supported truck configurations and defect families.
 
 ## Collection record

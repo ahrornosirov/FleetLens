@@ -24,6 +24,10 @@ def prepare(instance, paths, verify):
         record = upload.json['inspection']['photos'][0]
         row = {'filename': record['filename']}
         if verify:
+            assigned = client.patch(f"/api/photos/{record['id']}", headers=headers,
+                                    json={'component':'tires_wheels', 'finding':'unreviewed'})
+            if assigned.status_code != 200:
+                raise RuntimeError(assigned.text)
             live = client.post(f"/api/photos/{record['id']}/tire-check", headers=headers)
             if live.status_code != 200:
                 raise RuntimeError(live.text)

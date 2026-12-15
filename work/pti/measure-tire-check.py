@@ -35,6 +35,7 @@ with TemporaryDirectory() as tmp:
                                  data={'photos': (image, source.name)}).json
         assert review['added'] == 1, review
         photo = review['inspection']['photos'][-1]
+        client.patch('/api/photos/' + photo['id'], headers=headers, json={'component':'tires_wheels', 'finding':'unreviewed'})
         start = perf_counter()
         response = client.post('/api/photos/' + photo['id'] + '/tire-check', headers=headers)
         elapsed = perf_counter()-start

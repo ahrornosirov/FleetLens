@@ -24,6 +24,8 @@ with TemporaryDirectory() as location:
                                data={'photos': [(source, 'wheel.png'), (buffer, 'blank.png')]})
     assert uploaded.json['added'] == 2
     wheel, blank = uploaded.json['inspection']['photos']
+    for photo in (wheel, blank):
+        client.patch('/api/photos/' + photo['id'], headers=headers, json={'component':'tires_wheels', 'finding':'unreviewed'})
     route = '/api/photos/' + wheel['id'] + '/tire-check'
     assert client.post(route).status_code == 403
     scored = client.post(route, headers=headers)

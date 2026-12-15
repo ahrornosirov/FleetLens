@@ -3,11 +3,12 @@
 <title>Tire labeling · FleetLens</title><meta name="csrf" content="{{ csrf }}">
 <link rel="stylesheet" href="{{ url_for('static',filename='desk.css') }}">
 <header><strong>FleetLens</strong><span>Fleet tire research</span></header>
-<main data-photo="{{ photo }}"><div class="toolbar"><h1>Tire labeling{% if reviewer_id %} · {{ reviewer_id }}{% endif %}</h1><div><a href="export/photos.csv">Export photos</a> · <a href="export/regions.csv">Export regions</a></div></div>
+<main data-photo="{{ photo }}"><div class="toolbar"><h1>Tire labeling{% if reviewer_id %} · {{ reviewer_id }}{% endif %}</h1><div><a href="export/photos.csv">Export photos</a> · <a href="export/regions.csv">Export regions</a> · <a href="export/damage.csv">Export damage boxes</a></div></div>
 <nav aria-label="Photo queue"><label>Photo <select id="queue">{% for name in photos %}<option value="{{ name }}" {% if name==photo %}selected{% endif %}>{{ loop.index }} · {{ name }}{% if name in finished %} · complete{% endif %}</option>{% endfor %}</select></label><span>{{ finished|length }} of {{ photos|length }} photos completed</span></nav>
 <details class="label-guide"><summary>How to label a tire photo</summary>
 <ul><li>Inspect the original first. Mark each additional visible tire. A suggested box can also contain a rim or background.</li>
 <li><strong>Visible defect</strong> means you can point to a visible concern on the tire. Describe what you see. Record the defect type only if you can identify it.</li>
+<li>When you can localize a sidewall cut or crack, select <strong>Box a cut or crack</strong> and mark its tight corners inside the visible tire region.</li>
 <li><strong>No visible issue in this view</strong> means the pictured surface is clear enough to assess and you see no concern on that surface.</li>
 <li><strong>Unassessable</strong> covers distant, dark, obscured or ambiguous surfaces and suggestions without a tire. Choose <em>No tire visible</em> as the photo outcome if there is none anywhere in the frame.</li>
 <li>Use fleet records for truck, inspection and tire IDs. For repeated views of one confirmed defect on a truck, reuse its defect event ID. Leave uncertain identities blank.</li></ul>
@@ -22,5 +23,5 @@
 <p id="status" role="status"></p></form></section></div></main>
 <template id="region-template"><article><div class="crop"><canvas></canvas></div><div><h3></h3><label>Condition in this view<select name="label"><option value="pending">Choose a finding</option><option value="visible_defect">Visible defect</option><option value="no_visible_issue_in_view">No visible issue in this view</option><option value="unassessable">Unassessable or no tire in crop</option></select></label>
 <label>Tire ID or wheel position<input name="physical_tire_id" maxlength="100"></label>
-<label>Visible region<input name="visible_region" placeholder="e.g. outer sidewall"></label><label>Defect type, if known<input name="defect_type"></label><label>Defect event ID, if known<input name="defect_event_id" placeholder="Same defect across views"></label><label>Reviewer notes<textarea name="notes" rows="2"></textarea></label><button type="button" class="remove" hidden>Remove added region</button></div></article></template>
+<label>Visible region<input name="visible_region" placeholder="e.g. outer sidewall"></label><label>Defect type, if known<input name="defect_type"></label><label>Defect event ID, if known<input name="defect_event_id" placeholder="Same defect across views"></label><label>Reviewer notes<textarea name="notes" rows="2"></textarea></label><button type="button" class="mark-damage" hidden>Box a cut or crack</button><div class="damage-boxes"></div><button type="button" class="remove" hidden>Remove added region</button></div></article></template>
 <script src="{{ url_for('static',filename='desk.js') }}" defer></script></html>

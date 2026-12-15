@@ -1,6 +1,7 @@
 """Reviewer-assigned photo views for one draft pilot configuration."""
 
-PROFILE = 'two_axle_straight_v1'
+LEGACY_PROFILE = 'two_axle_straight_v1'
+PROFILE = 'two_axle_straight_v2'
 PROFILE_LABEL = 'Two-axle straight truck · draft'
 # One primary view per photo. Left and right are from the driver's seat.
 VIEWS = {
@@ -17,16 +18,23 @@ VIEWS = {
 }
 
 
-def summarize(photos, requests):
+PROFILES = {
+    LEGACY_PROFILE: VIEWS,
+    PROFILE: {**VIEWS, 'windshield': ('Windshield', 'mirrors_glass',
+              'Take a close view of the windshield from an angle with less glare. Include the area of concern.')},
+}
+
+
+def summarize(photos, requests, profile):
     items = []
-    for key, (label, component, guide) in VIEWS.items():
+    for key, (label, component, guide) in PROFILES[profile].items():
         evidence = [p for p in photos if p['view_key'] == key]
         findings = {p['finding'] for p in evidence}
         if findings.intersection({'possible_defect', 'no_visible_issue'}):
             status = 'reviewed_view'
         elif 'unreviewed' in findings:
             status = 'pending_review'
-        elif 'recapture' in findings:
+        elif findings & {'recapture', 'unassessable'}:
             status = 'retake'
         else:
             status = 'missing'
@@ -34,4 +42,4 @@ def summarize(photos, requests):
         items.append(dict(key=key, label=label, component=component, guide=guide, status=status,
                           photo_ids=[p['id'] for p in evidence], instruction=instruction,
                           request_status=('satisfied' if status == 'reviewed_view' else 'open') if instruction else None))
-    return dict(profile=PROFILE, label=PROFILE_LABEL, provisional=True, items=items)
+    return dict(profile=profile, label=PROFILE_LABEL, provisional=True, items=items)

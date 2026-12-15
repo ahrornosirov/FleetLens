@@ -1,0 +1,31 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=20mm]{geometry}
+\usepackage{xcolor,hyperref}
+\definecolor{ink}{HTML}{142B46}\definecolor{blue}{HTML}{215CB5}
+\hypersetup{colorlinks=true,urlcolor=blue,pdftitle={FleetLens five-minute rehearsal}}
+\setlength\parindent{0pt}\setlength\parskip{4pt}
+\pagestyle{empty}
+\newcommand{\block}[1]{\par\vspace{7pt}{\sffamily\large\bfseries\color{blue}#1}\par}
+\begin{document}\color{ink}
+{\sffamily\small COMPUTER VISION \hfill 16 DECEMBER 2026}\par
+{\color{blue}\rule{\linewidth}{1pt}}\par
+{\Huge\bfseries FleetLens}\hfill{\sffamily\large Five-minute rehearsal}\par
+\block{Before you present}
+On the project Mac, double-click \textbf{Start FleetLens.command} in the \texttt{truck-pti} folder. Keep Terminal open. Select \textbf{01} at \href{http://127.0.0.1:5062/}{127.0.0.1:5062}. Open the slides in a second window. Save the retry in example 02 for the live demo. To reset after rehearsal, press Control-C in the demo Terminal and relaunch.
+\block{230085 \quad 0:00--1:00 \quad The problem \quad Slides 1--4}
+\textquotedblleft Drivers send a set of pre-trip photos. Which images deserve a second look? FleetLens highlights tire regions and possible panel damage. It also keeps track of missing views and retakes. A person makes the maintenance decision.\textquotedblright
+
+Show the dashboard. Explain that a checkmark means a view has been submitted and assigned. It says nothing about the condition of the part.
+\block{221297 \quad 1:00--2:30 \quad The experiment \quad Slides 6, 11--12}
+\textquotedblleft Our YOLO11n detector locates wheels. A separate classifier scores the tire crop. A close-up can show tread clearly but omit the wheel outline. When detection fails, a reviewer can confirm that a single tire fills the image and retry.\textquotedblright
+
+On 153 public photos, v2 flagged \textbf{28 of 78} labeled defective automatically. Simulating confirmation on all 64 photos without a wheel box raised this to \textbf{69 of 78}. False alerts rose from 7 to 8 among 75 good-labeled photos. Nine defective photos still received no alert.
+\block{230033 \quad 2:30--4:30 \quad Live review \quad Slides 13--15, 17}
+\textbf{01 \enspace PTI examples.} Open T2 and compare it with T3. Both boxes overlap the left tire. Open B1 on the trailer panel. Point out the marks, then show the staged landing gear retake. Choose \textbf{Export report}. The two flagged photos are awaiting human findings.
+
+\textbf{02 \enspace Public tire close-up.} Show the empty first pass. Click \textbf{Confirm single-tire close-up and retry}. The score of about 0.631 exceeds 0.50. It applies to the whole image and gives no defect location. If the app is unavailable, show slides 11, 13 and 15 instead.
+\block{Closing \quad 4:30--5:00 \quad Slide 18}
+\textquotedblleft Of 20 submitted photos, 14 had model checks, three raised alerts and six required manual screening. Next we need independent technician findings on trucks excluded from development. We will compare missed issues, false referrals and review time.\textquotedblright
+\block{If asked about accuracy}
+\textbf{88.5\% is recall on public defective photos with a simulated retry.} The automatic figure was 35.9\%. We cannot estimate fleet repair accuracy from the 20 photos. The paired panel model matched only 11 of 74 labeled dents, so reviewers must still examine the entire panel.
+\end{document}

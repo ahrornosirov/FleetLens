@@ -13,7 +13,7 @@ from unittest.mock import patch
 from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from reviewer_study import connect, create_app, export, prepare, summary
+from reviewer_study import connect, create_app, export, prepare, read_truth, summary
 
 
 class ReviewerStudyTests(unittest.TestCase):
@@ -76,6 +76,44 @@ class ReviewerStudyTests(unittest.TestCase):
         rows=list(csv.DictReader(io.StringIO(buffer.getvalue())))
         self.assertEqual(sum(x['decision']=='retake' for x in rows),2)
 
+    def test_body_cues_are_blind_and_summary_uses_completed_pairs(self):
+        with connect(self.db) as db, db:
+            db.execute('UPDATE photos SET body_json=? WHERE case_id=1',
+                       ('{"detections":[{"kind":"body_dent","box":[0,0,1,1]}]}',))
+            pair = db.execute('SELECT * FROM tasks WHERE case_id=1 ORDER BY id').fetchall()
+            inspection = db.execute('SELECT inspection_id FROM cases WHERE id=1').fetchone()[0]
+            pending = db.execute('SELECT inspection_id FROM cases WHERE id=2').fetchone()[0]
+        app = create_app(self.db)
+        for task in pair:
+            client = app.test_client()
+            with client.session_transaction() as sess:
+                sess['reviewer'] = task['reviewer']
+                sess['csrf'] = 'test'
+            page = client.get('/review').text
+            self.assertEqual('Possible dent' in page, task['arm']=='assisted')
+            data = {'decision':'possible_defect' if task['arm']=='assisted' else 'retake',
+                    'notes':'Test annotation', 'seconds':12 if task['arm']=='assisted' else 27}
+            response = client.post(f'/finish/{task["id"]}',json=data,headers={'X-CSRF-Token':'test'})
+            self.assertEqual(response.status_code,200)
+
+        result = summary(self.db,{inspection:'yes', pending:'no'})
+        self.assertEqual(result['ground_truth'], dict(known_positive_pairs=1,known_negative_pairs=0,unknown_pairs=0))
+        self.assertEqual(result['manual']['confirmed_positive_sets_sent_only_for_retake'],1)
+        self.assertEqual(result['manual']['defect_referral_recall'],0)
+        self.assertEqual(result['assisted']['defect_referral_recall'],1)
+        self.assertIsNone(result['assisted']['false_referral_rate'])
+        self.assertEqual(result['median_paired_seconds_saved'],15)
+        with self.assertRaisesRegex(ValueError,'absent'):
+            summary(self.db,{'unrelated':'no'})
+
+    def test_truth_requires_technician_reference_for_known_outcome(self):
+        truth = self.root/'truth.csv'
+        truth.write_text('inspection_id,defect_present,reference\nabc,yes,\n')
+        with self.assertRaisesRegex(ValueError,'technician reference'):
+            read_truth(truth)
+        truth.write_text('inspection_id,defect_present,reference\nabc,unknown,\nxyz,no,review-20\n')
+        self.assertEqual(read_truth(truth),{'abc':'unknown','xyz':'no'})
+
     def test_holdout_rejects_known_development_images(self):
         manifest=self.root/'held.csv'
         manifest.write_text('inspection_id,truck_id,split\n0,T0,holdout\n')
@@ -87,6 +125,26 @@ class ReviewerStudyTests(unittest.TestCase):
         manifest.write_text('inspection_id,truck_id,split\n0,T0,pilot\n')
         with self.assertRaisesRegex(ValueError,'holdout split'):
             prepare(self.root,dest,manifest)
+
+    def test_holdout_screens_are_frozen_without_editing_app_records(self):
+        manifest = self.root/'held.csv'
+        manifest.write_text('inspection_id,truck_id,split\n0,T0,holdout\n1,T1,holdout\n')
+        dest = self.root/'final.sqlite3'
+        with connect(self.root/'pti.sqlite3') as db, db:
+            db.execute('ALTER TABLE photos ADD COLUMN component TEXT')
+            db.execute("UPDATE photos SET component='tires_wheels' WHERE id=0")
+            db.execute("UPDATE photos SET component='body_panels' WHERE id=1")
+            db.execute('CREATE TABLE body_checks(photo_id, result)')
+        screens = {'tire': lambda path: {'test_photo': path.name},
+                   'body': lambda path: {'test_photo': path.name}}
+        with patch('reviewer_study.development_images', return_value=(set(), set())):
+            self.assertEqual(prepare(self.root, dest, manifest, screens=screens), 2)
+        with connect(dest, True) as db:
+            rows = db.execute('SELECT source_photo_id, check_json, body_json FROM photos ORDER BY source_photo_id')
+            self.assertEqual([tuple(row) for row in rows],
+                             [('0', '{"test_photo": "0.jpg"}', None), ('1', None, '{"test_photo": "1.jpg"}')])
+        with connect(self.root/'pti.sqlite3', True) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM body_checks').fetchone()[0], 0)
 
 if __name__=='__main__':
     unittest.main()

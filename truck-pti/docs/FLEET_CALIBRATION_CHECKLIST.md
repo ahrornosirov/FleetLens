@@ -30,7 +30,7 @@ Action sheet for unblocking FleetLens fleet ground truth before model selection 
 
 Confirm these four items with your fleet contact before expanding the app checklist or tuning cutoffs:
 
-- [ ] **Vehicle configuration & required views:** Confirm the exact required views for one target truck configuration (today's app uses a draft 10-view two-axle straight truck checklist in `truck-pti/pti/checklist.py`).
+- [ ] **Vehicle configuration & required views:** Confirm the exact required views for one target truck configuration (today's app uses a draft two-axle straight-truck checklist with a dedicated windshield view in `truck-pti/pti/checklist.py`).
 - [ ] **Retake criteria:** Ask what makes a driver photo unusable (darkness, glare, blur, distance, missing sidewall/tread) and what short retake instruction is actually actionable for drivers.
 - [ ] **Vehicle & tire identities:** For the Nov 23 batch (and new sets), confirm real anonymized `truck_id`, `trailer_id`, `inspection_id`, and `physical_tire_id` / wheel position so repeated views of the same truck or tire never leak across train/val/test splits.
 - [ ] **Confirmed damaged-tire examples:** If routine PTI sets have too few real defects, ask for permission to photograph technician-confirmed damaged or removed tires at the repair shop.

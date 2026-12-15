@@ -8,3 +8,5 @@ button{border:0;border-radius:5px;padding:8px 14px;background:#2056a2;color:whit
 article.expanded{grid-column:1/-1}.expanded .zoom{cursor:zoom-out}.expanded img{max-height:none}
 .box{position:absolute;border:2px solid #ffc84c;pointer-events:none;color:#182940;text-shadow:0 0 4px white;font-weight:bold}
 label,select,textarea{display:block;width:100%}select,textarea{padding:7px;border:1px solid #b9c7d4;margin:4px 0 12px}textarea{min-height:80px}
+
+.body-box { border-color: #62e5a2; }
