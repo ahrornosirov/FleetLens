@@ -12,8 +12,10 @@ def available():
     return all(path.is_file() for path in (model_python(), SCRIPT, WEIGHTS))
 
 
-def analyze(photo, *, paired=False):
-    result = run_analysis(SCRIPT, photo, paired=paired)
+def analyze(photo, *, paired=False, scratch_v2=False):
+    result = run_analysis(SCRIPT, photo, paired=paired, scratch_v2=scratch_v2)
+    if scratch_v2 and result.get('inference_method') != 'scratch_multiscale_v1':
+        raise ValueError('Unexpected scratch screening method.')
     if result.get('status') != 'completed' or not isinstance(result.get('detections'), list):
         raise ValueError('Unexpected body check output.')
     for detection in result['detections']:

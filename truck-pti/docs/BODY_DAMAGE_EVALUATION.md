@@ -34,3 +34,25 @@ Keep the longer run as the candidate for manual fleet review. The evidence still
 training/.venv/bin/python training/train_body_damage.py --name body-damage-12ep-rebuild --epochs 12 --device mps
 training/.venv/bin/python training/audit_body_damage.py training/runs/body-damage-12ep-rebuild/weights/best.pt --output training/runs/body-damage-12ep-rebuild/fixed-threshold-audit.json
 ```
+
+## Four-scale scratch review
+
+On the project Mac, run one of these commands from the repository root with the existing training environment and local checkpoint.
+
+- Run `truck-pti/.venv/bin/python truck-pti/presentation.py --scratch-v2` for the temporary [demo](http://127.0.0.1:5064/). Open **01 · PTI examples**, then **Body panels** and **B1**. Changes disappear when the server stops.
+- Run `truck-pti/.venv/bin/python truck-pti/run.py --scratch-v2` for [saved inspections](http://127.0.0.1:5065/). Choose photos on the driver screen. The worker automatically checks likely panel photos. The fleet reviewer can correct a missed assignment and run the body check manually. The app stores these records under `instance/scratch-v2`.
+
+The same YOLO11n checkpoint processes both orientations at 384, 512, 640 and 768 pixels. Scratch boxes with overlap of at least 0.40 IoU form confidence-weighted groups with one vote per size and orientation. Each group needs at least two sizes. A vertical seam-like group needs both orientations. The ranking score is the average confidence multiplied by 0.5 plus half the fraction of the eight views supporting the region. The scratch threshold is 0.21. This score is not a damage probability. A tiny mark in a row of similar marks receives a reminder to check for rivets. This heuristic never clears or removes an alert.
+
+On 281 validation images we selected the highest F1 score per class subject to no increase in unmatched boxes over the paired baseline. Scratch matches rose from 188 to 212 with unmatched boxes falling from 100 to 92. The following comparison uses one-to-one same-class matching at IoU 0.50 on the 116 public test images.
+
+| Check | Matches | Unmatched predictions | Precision | Recall |
+| --- | ---: | ---: | ---: | ---: |
+| Paired scratches | 37/63 | 31 | 54.4% | 58.7% |
+| Four-scale scratches | 42/63 | 26 | 61.8% | 66.7% |
+| Paired dents, retained | 11/74 | 16 | 40.7% | 14.9% |
+| Four-scale dents, rejected | 10/74 | 23 | 30.3% | 13.5% |
+
+We kept paired dents after comparing test results. This makes the combined result exploratory. The public photos are mainly passenger cars. Independent truck evaluation remains open. On the seven submitted panel photos, only B2-P06 and B2-P10 triggered alerts. Some boxes overlap and B2-P10 triggered the repeating-pattern warning. Individual boxes do not count distinct defects.
+
+To reproduce, run `training/.venv/bin/python training/evaluate_body_scales.py val` then `training/.venv/bin/python training/evaluate_body_scales.py test`. These commands use the prepared public data and save the selected thresholds, per-image detections and comparison summaries under `training/runs/body-scales-v1/`. Use fresh inference after any change to the checkpoint or data.

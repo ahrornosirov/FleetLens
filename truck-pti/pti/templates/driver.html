@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <meta name="theme-color" content="#12263f">
+  <meta name="description" content="Submit pre-trip truck photos to FleetLens for automatic screening and fleet review.">
+  <title>Driver upload · FleetLens</title>
+  <link rel="icon" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/driver.css">
+  <script src="/static/driver.js" defer></script>
+</head>
+<body data-inspection="{{ inspection_id }}">
+<header class="masthead">
+  <a class="brand" href="/driver" aria-label="FleetLens home"><i class="brandmark" aria-hidden="true"></i>FleetLens</a>
+  <a class="current" href="/driver" aria-current="page">Driver dashboard</a>
+  <a class="desk-link" href="/review" id="desk-link">Fleet review</a>
+</header>
+<main class="driver">
+  <div class="driver-meta"><span>Pre-trip inspection</span><time id="today"></time></div>
+  <h1 id="title">Submit a truck inspection</h1>
+  <p id="intro">Enter your truck ID and add the photos from your walkaround.</p>
+  <p id="last-receipt" hidden><a id="last-link" href="/driver">View your latest submission</a></p>
+  <section id="received" hidden>
+    <div class="progress-title"><h2 id="count">Photos received</h2><span id="progress-text" role="status"></span></div>
+    <progress id="progress" aria-label="Automatic photo analysis"></progress>
+    <dl class="driver-totals" aria-label="Inspection results">
+      <div><dt>Photos checked</dt><dd id="checked">0</dd></div>
+      <div><dt>Photos with alerts</dt><dd id="flagged">0</dd></div>
+      <div><dt>Fleet review</dt><dd id="fleet-state">Pending</dd></div>
+    </dl>
+    <p id="fleet-notes" hidden></p>
+    <ul id="requests" hidden aria-label="Requests from fleet"></ul>
+    <ul id="results"></ul>
+  </section>
+  <form class="upload-sheet" id="upload-form" aria-label="Photo upload">
+    <label id="truck-label" for="truck">Truck ID
+      <input id="truck" name="truck_id" type="text" autocomplete="off" placeholder="e.g. TRK-104" maxlength="80" required>
+    </label>
+    <label class="drop-target" id="target">
+      <svg viewBox="0 0 32 32" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M16 21V4m-7 7 7-7 7 7M5 19v6a3 3 0 0 0 3 3h16a3 3 0 0 0 3-3v-6"/>
+      </svg>
+      <strong id="action">Choose photos</strong>
+      <span id="drop-copy">or drop photos here</span>
+      <input id="photos" type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Choose photos">
+    </label>
+    <div class="limits"><span>JPEG, PNG or WebP</span><span>Up to 30 photos · 12 MB each · 39 MB per batch</span></div>
+    <p id="selection-count" role="status" hidden></p>
+    <ul id="selection" aria-label="Photos ready to submit" hidden></ul>
+    <p id="notice" role="status"></p>
+    <button class="primary submit-inspection" id="submit" type="submit" disabled>Submit inspection</button>
+  </form>
+  <div class="receipt-links" id="again" hidden>
+    <a href="/driver" class="secondary">Start another inspection</a>
+  </div>
+  <p class="scope">FleetLens screens visible tires and body panels after submission. The fleet team reviews alerts and unclear views.</p>
+</main>
+</body>
+</html>

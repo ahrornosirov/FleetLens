@@ -1,7 +1,7 @@
 'use strict';
 const $ = (selector) => document.querySelector(selector);
 const csrf = $('meta[name="csrf-token"]').content;
-let inspections = [], selected = null, components = {}, query = '';
+let inspections = [], selected = new URLSearchParams(location.search).get('inspection'), components = {}, query = '';
 let checklistProfile, checklistLabel, coreComponents;
 let statusFilter = 'all';
 const drafts = new Map();
@@ -9,7 +9,7 @@ const checksInProgress = new Set();
 let tireCheckAvailable = false, bodyCheckAvailable = false, tireV2 = false;
 const findingNames = {unreviewed:'Awaiting review', no_visible_issue:'No visible issue observed', possible_defect:'Possible visible defect', recapture:'Another photo required', unassessable:'Unable to assess this component'};
 const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let toastTimer;
+let toastTimer, analysisTimer, autoAnalyze=false, visionEnabled=false, refreshVersion=0;
 function notify(message) { $('#toast').textContent=message; $('#toast').hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>$('#toast').hidden=true,6500); }
 async function api(path, options={}) {
   const headers={'X-CSRF-Token':csrf,...options.headers};
@@ -19,10 +19,29 @@ async function api(path, options={}) {
   if(!response.ok) throw new Error(data.error || 'Request failed. Please try again.');
   return data;
 }
-async function refresh() {
-  inspections=await api('/api/inspections');
-  if(selected && !inspections.some(i=>i.id===selected)) selected=null;
+async function refresh({background=false}={}) {
+  const version = ++refreshVersion;
+  clearTimeout(analysisTimer);
+  const latest = await api('/api/inspections', {cache:'no-store'});
+  if (version !== refreshVersion) return;
+  if (autoAnalyze) {
+    const processing = latest.some(item => item.photos.some(photo => photo.auto_state === 'queued' || photo.vision_state === 'queued'));
+    analysisTimer = setTimeout(pollAnalysis, processing ? 1700 : 5000);
+  }
+  if (background && (editingReview() || JSON.stringify(latest) === JSON.stringify(inspections))) return;
+  inspections = latest;
+  if (selected && !inspections.some(item => item.id === selected)) selected = null;
   render();
+}
+function editingReview() {
+  return document.activeElement?.closest('.photo-form,.request-form,#report-form') ||
+    document.querySelector('dialog[open]') || checksInProgress.size;
+}
+async function pollAnalysis() {
+  if (document.hidden || editingReview()) {
+    analysisTimer=setTimeout(pollAnalysis,1700); return;
+  }
+  try { await refresh({background:true}); } catch { analysisTimer=setTimeout(pollAnalysis,3500); }
 }
 function render() {
   $('#total-stat').textContent=inspections.length;
@@ -39,9 +58,11 @@ function render() {
   $('#queue-count').textContent = filtered.length;
   $('#inspection-list').innerHTML = filtered.map(item => {
     const active = item.id === selected;
+    const processing = item.photos.some(photo => photo.auto_state === 'queued' || photo.vision_state === 'queued');
+    const status = item.reviewed ? 'Reviewed' : processing ? 'Analyzing' : 'To review';
     return `<button type="button" class="submission" aria-pressed="${active}" data-inspection="${item.id}">
       <div class="submission-top"><strong>${escapeHTML(item.truck_id)}</strong>
-      <span class="badge ${item.reviewed ? 'green' : 'amber'}">${item.reviewed ? 'Reviewed' : 'To review'}</span></div>
+      <span class="badge ${item.reviewed ? 'green' : 'amber'}">${status}</span></div>
       <small>${escapeHTML(item.inspection_date)} · ${item.photos.length} ${item.photos.length === 1 ? 'photo' : 'photos'}</small></button>`;
   }).join('') || '<p class="queue-empty">No inspections in this view.</p>';
   renderDetail();
@@ -60,8 +81,20 @@ function renderDetail() {
     $('#empty-action').onclick = hasRecords ? () => { resetFilters(); render(); } : openNew;
     return;
   }
+  const suggested = new Set(inspection.photos.filter(p=>p.auto_state && p.auto_state!=='reviewer').map(p=>p.component));
+  const confirmed = new Set(inspection.photos.filter(p=>!p.auto_state || p.auto_state==='reviewer').map(p=>p.component));
+  const waiting=inspection.photos.filter(p=>p.auto_state==='queued' || p.vision_state==='queued').length;
+  const receipt=autoAnalyze ? `<div class="auto-receipt"><strong>${waiting ? 'Analyzing photos · '+(inspection.photos.length-waiting)+' of '+inspection.photos.length+' processed' : 'Driver submission'}</strong>
+    <a href="/driver/${inspection.id}">Open driver receipt</a></div>` : '';
+  const offerVision = visionEnabled && inspection.photos.some(p=>!p.vision_state || p.vision_state==='unavailable');
+  const expanded = [...panel.querySelectorAll('details[open] form.photo-form')].map(f=>f.dataset.photo);
   panel.innerHTML=`<div class="detail-heading"><div class="eyebrow">Pre-trip inspection · ${escapeHTML(inspection.inspection_date)}</div><div class="detail-title"><h2>${escapeHTML(inspection.truck_id)}</h2><span class="badge ${inspection.reviewed?'green':'amber'}">${inspection.reviewed?'Reviewed':'Awaiting review'}</span></div><a class="export" href="/api/inspections/${inspection.id}/export">Export report ↓</a></div>
-  <div class="coverage-label">Component coverage <span>Reviewer assigned</span></div><div class="coverage">${Object.entries(components).filter(([key])=>coreComponents.includes(key) || inspection.photos.some(p=>p.component===key)).map(([key,name])=>`<div class="${inspection.missing_components.includes(key)?'missing':'present'}"><span>${inspection.missing_components.includes(key)?'○':'✓'}</span>${escapeHTML(name)}</div>`).join('')}</div><p class="hint">Checkmarks show assigned views only. Vehicle condition still needs review.</p>
+  ${receipt}
+  ${offerVision ? '<button class="secondary vision-run" type="button" id="analyze-views">Add visual observations</button>' : ''}
+  <div class="coverage-label">Component coverage</div><div class="coverage">${Object.entries(components)
+    .filter(([key])=>coreComponents.includes(key) || suggested.has(key) || confirmed.has(key))
+    .map(([key,name])=>`<div class="${confirmed.has(key)?'present':suggested.has(key)?'suggested':'missing'}"><span>${confirmed.has(key)?'✓':suggested.has(key)?'AI':'○'}</span>${escapeHTML(name)}</div>`).join('')}</div>
+    <p class="hint">${autoAnalyze ? 'AI marks a suggested component. ' : ''}Checkmarks show reviewer assignments only. Vehicle condition still needs review.</p>
   ${maintenancePanel(inspection)}
   ${checklistPanel(inspection)}
   <label class="upload-zone" for="photo-input"><span class="upload-icon">↑</span><strong>Choose driver photos</strong><span>JPEG, PNG or WebP · up to 12 MB each · 30 photos / 39 MB of files per batch</span><input id="photo-input" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
@@ -69,7 +102,15 @@ function renderDetail() {
   <div class="photo-grid">${inspection.photos.map(p=>photoCard(p, inspection.view_checklist)).join('') || '<div class="no-photos">Upload a photo set to begin this review.</div>'}</div>
   <form id="report-form" class="report-form"><h3>Reviewer summary</h3><label for="report-notes">Inspection notes</label><textarea id="report-notes" maxlength="5000" rows="3" placeholder="Record observations, missing views, and follow-up actions…">${escapeHTML(inspection.notes)}</textarea><label class="checkbox"><input id="reviewed" type="checkbox" ${inspection.reviewed?'checked':''}> Review completed — findings and missing coverage checked</label><p class="hint">Assign each photo a component and finding before marking the review complete.</p><button class="primary" type="submit">Save review</button></form>`;
   restoreDrafts();
+  panel.querySelectorAll('.photo-form').forEach(form=>{
+    if (expanded.includes(form.dataset.photo) || drafts.has(form.dataset.photo)) form.closest('details').open=true;
+  });
   $('#photo-input').onchange=upload;
+  const analyzeViews = $('#analyze-views');
+  if (analyzeViews) analyzeViews.onclick = () => busy(analyzeViews, async () => {
+    await api('/api/inspections/'+inspection.id+'/vision-check',{method:'POST'});
+    await refresh();
+  });
   const apply = $('#apply-checklist');
   if (apply) apply.onclick = () => busy(apply, async () => {
     await api(`/api/inspections/${inspection.id}/checklist`, {method:'PUT',body:JSON.stringify({profile:checklistProfile})});
@@ -123,7 +164,8 @@ function maintenancePanel(inspection) {
   const report = inspection.maintenance_report;
   const display = {manual_review:'Manual review', candidate_found:'Model suggestions to review',
     no_model_alert:'No model alert', insufficient_for_model:'Insufficient image for tire check',
-    not_run:'Check not run'};
+    not_run:'Check not run', awaiting_analysis:'Analysis queued', unclear_view:'Unclear view · manual review',
+    screening_unavailable:'Automatic check unavailable', retake_suggested:'Clearer photo suggested'};
   const concerns = report.evidence.filter(row=>row.incomplete_tire_check || row.model_cues.length || row.reviewer_finding==='possible_defect');
   const requests = report.follow_ups.filter(task=>task.kind !== 'missing_view');
   const missing = report.follow_ups.length - requests.length;
@@ -165,6 +207,18 @@ async function saveRequest(event) {
   });
 }
 function photoCard(p, checklist) {
+  const states = {queued:'Waiting for analysis', uncertain:'Unclear view · manual review needed',
+    manual:'Manual inspection needed', unavailable:'Automatic check unavailable · review manually',
+    analyzed:'Automatic check complete', retake:'Poor visibility · request a clearer view', reviewer:'Saved by reviewer'};
+  const summary = p.auto_state ? `<div class="auto-suggestion"><strong>${escapeHTML(components[p.component] || 'Photo review')}</strong>
+    <span>${escapeHTML(states[p.auto_state])}</span></div>` : '';
+  const observation = p.vision_observation;
+  const visionNote = observation?.summary ? `<section class="vision-note"><h4>AI inspector (${escapeHTML(observation.model)})</h4>
+    <p><strong>${escapeHTML(observation.component_label)}</strong> · ${escapeHTML(observation.summary)}</p>
+    ${observation.visible_defects.length ? '<ul>'+observation.visible_defects.map(d=>'<li>'+escapeHTML(d.what)+(d.where?' — '+escapeHTML(d.where):'')+'</li>').join('')+'</ul>' : '<p class="hint">No clear defect described by the AI.</p>'}
+    <p class="hint">${escapeHTML(observation.photo_quality_label)} · AI notes are unverified; confirm on the photo.</p>
+    </section>` : p.vision_state==='queued' ? '<p class="hint">Photo observation queued</p>' :
+    p.vision_state==='unavailable' ? '<p class="hint">Photo observation unavailable</p>' : '';
   const manual = !['tires_wheels','body_panels'].includes(p.component);
   const body = p.component === 'body_panels';
   const markup = !manual && (body ? p.body_check?.detections.length :
@@ -174,7 +228,7 @@ function photoCard(p, checklist) {
   return `<article class="photo-card" id="photo-${p.id}"><div class="evidence"><a class="photo-preview" href="${p.url}" target="_blank" rel="noopener">${markup}<span>Open original ↗</span></a>
     <div class="evidence-caption"><div class="photo-name">${escapeHTML(p.original_name)}</div>
     <div class="quality-flags">${p.quality.flags.map(flag => `<span class="quality-flag">${escapeHTML(flag)}</span>`).join('')}</div></div>
-    ${manual ? '<p class="hint">'+(p.component ? 'Manual review only. Record what the photo shows.' : 'Save a component to see the available checks.')+'</p>' : body ? bodyCheckPanel(p) : tireCheckPanel(p)}</div><div class="photo-card-body"><h4>Reviewer finding</h4><form class="photo-form" data-photo="${p.id}"><label>Component<select name="component"><option value="">Choose component…</option>${Object.entries(components).map(([key,name])=>`<option value="${key}" ${p.component===key?'selected':''}>${escapeHTML(name)}</option>`).join('')}</select></label>${checklist ? `<label>Primary checklist view<select name="view_key"><option value="">Unknown or additional view</option>${checklist.items.map(item=>`<option value="${item.key}" ${p.view_key===item.key?'selected':''}>${escapeHTML(item.label)}</option>`).join('')}</select></label>` : ''}<label>Finding<select name="finding">${Object.entries(findingNames).map(([key,name])=>`<option value="${key}" ${p.finding===key?'selected':''}>${name}</option>`).join('')}</select></label><label>Photo notes<textarea name="notes" maxlength="2000" rows="2" placeholder="Describe the visible evidence…">${escapeHTML(p.notes)}</textarea></label><button class="secondary" type="submit">Save photo findings</button></form></div></article>`;
+    ${manual && p.auto_state ? '' : manual ? '<p class="hint">'+(p.component ? 'Manual review only. Record what the photo shows.' : 'Save a component to see the available checks.')+'</p>' : body ? bodyCheckPanel(p) : tireCheckPanel(p)}</div><div class="photo-card-body">${summary}${visionNote}<details class="review-edit" ${p.auto_state ? '' : 'open'}><summary>${p.auto_state ? 'Review or correct' : 'Reviewer finding'}</summary><form class="photo-form" data-photo="${p.id}"><label>Component<select name="component"><option value="">Choose component…</option>${Object.entries(components).map(([key,name])=>`<option value="${key}" ${p.component===key?'selected':''}>${escapeHTML(name)}</option>`).join('')}</select></label>${checklist ? `<label>Primary checklist view<select name="view_key"><option value="">Unknown or additional view</option>${checklist.items.map(item=>`<option value="${item.key}" ${p.view_key===item.key?'selected':''}>${escapeHTML(item.label)}</option>`).join('')}</select></label>` : ''}<label>Finding<select name="finding">${Object.entries(findingNames).map(([key,name])=>`<option value="${key}" ${p.finding===key?'selected':''}>${name}</option>`).join('')}</select></label><label>Photo notes<textarea name="notes" maxlength="2000" rows="2" placeholder="Describe the visible evidence…">${escapeHTML(p.notes)}</textarea></label><button class="secondary" type="submit">Save photo findings</button></form></details></div></article>`;
 }
 function openNew() {
   $('#new-form').reset();
@@ -274,10 +328,12 @@ function modelButton(photo, model, label) {
 function bodyCheckPanel(photo) {
   const check = photo.body_check;
   if (!check) return bodyCheckAvailable ? modelButton(photo, 'body', 'Run experimental body check') : '<p class="hint">Body model unavailable. Review manually.</p>';
+  const multi = check.inference_method === 'scratch_multiscale_v1';
   const items = check.detections.map((box, i)=>`<li><strong>B${i + 1} · Possible ${box.kind === 'body_dent' ? 'dent' : 'scratch'}</strong>
-    <span>Model confidence ${Math.round(box.confidence * 100)}%</span></li>`).join('');
+    <span>${multi && box.kind === 'body_scratch' ? 'Seen at '+Number(box.scales)+' of 4 sizes · score '+box.confidence.toFixed(3) : 'Model confidence '+Math.round(box.confidence * 100)+'%'}</span>
+    ${box.repeating_detail ? '<strong>Repeating pattern · check for rivets</strong>' : ''}</li>`).join('');
   return `<section class="tire-check"><h4>Experimental body check</h4>
-    ${check.inference_method === 'paired_views_v1' ? '<p>Original and mirrored views compared.</p>' : ''}
+    ${multi ? '<p>Scratches checked at four sizes. Dents checked at one size. Both use mirrored views. Overlapping boxes may show the same mark.</p>' : check.inference_method === 'paired_views_v1' ? '<p>Original and mirrored views compared.</p>' : ''}
     ${items ? `<ol>${items}</ol>` : '<p>No model alert on this photo.</p>'}
     ${regionButtons(photo)}
     <p>Review the original to confirm the finding.</p></section>`;
@@ -332,7 +388,9 @@ function inspectRegion(event) {
     area.status === 'insufficient' ? 'Insufficient view' : 'Below alert threshold') :
     (area.kind === 'body_dent' ? 'Possible dent' : 'Possible scratch');
   $('#region-message').textContent = label + (value == null ? '' : ' · Score ' + value.toFixed(3)) +
-    (tire ? '. The box marks a tire region. Several boxes may cover the same tire.' : '. Inspect seams and rivets before recording a finding.');
+    (tire ? '. The box marks a tire region. Several boxes may cover the same tire.' : area.repeating_detail ?
+      '. Similar marks repeat across the panel. Check whether this is a rivet.' :
+      '. Inspect seams and rivets before recording a finding.');
   const canvas = $('#region-image');
   canvas.width = 1;
   canvas.height = 1;
@@ -414,6 +472,8 @@ async function runPhotoCheck(event) {
 (async () => {
   try {
     const config = await api('/api/config');
+    autoAnalyze = config.auto_analyze;
+    visionEnabled = config.vision_enabled;
     components = config.components;
     coreComponents = config.core_components || Object.keys(components);
     checklistProfile = config.checklist_profile;

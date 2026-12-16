@@ -135,7 +135,8 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--audit',action='store_true')
     mode.add_argument('--build',type=Path,metavar='ORIGINALS')
-    parser.add_argument('--port',type=int,default=5062)
+    mode.add_argument('--scratch-v2', action='store_true', help='Recheck the demo panels at four image sizes.')
+    parser.add_argument('--port',type=int)
     args = parser.parse_args()
     if args.audit:
         verify_submissions()
@@ -145,4 +146,14 @@ if __name__ == '__main__':
         with TemporaryDirectory() as temp:
             shutil.copytree(FIXTURE,temp,dirs_exist_ok=True)
             app = make_app(temp)
-            app.run(host='127.0.0.1',port=args.port,debug=False)
+            if args.scratch_v2:
+                # Only discard the cached panel results in this temporary demo copy.
+                with closing(sqlite3.connect(Path(temp)/'pti.sqlite3')) as db, db:
+                    db.execute('DELETE FROM body_checks')
+                app.config['SCRATCH_V2'] = True
+                call = api(app)
+                for case in call('GET','/api/inspections'):
+                    for photo in case['photos']:
+                        if photo['component'] == 'body_panels':
+                            call('POST','/api/photos/'+photo['id']+'/body-check')
+            app.run(host='127.0.0.1',port=args.port or (5064 if args.scratch_v2 else 5062),debug=False)

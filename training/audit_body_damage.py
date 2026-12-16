@@ -25,8 +25,8 @@ def intersection_over_union(a, b):
     return intersection / ((a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - intersection)
 
 
-def read_reference(image):
-    label = PUBLIC / 'labels/test' / (image.stem + '.txt')
+def read_reference(image, split='test'):
+    label = PUBLIC / 'labels' / split / (image.stem + '.txt')
     boxes = []
     for row in label.read_text().splitlines():
         cls, x, y, w, h = row.split()

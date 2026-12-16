@@ -15,6 +15,16 @@ python3 -m venv .venv
 
 Open http://127.0.0.1:5055. On Windows, use `py -m venv .venv`, `.venv\Scripts\python -m pip install -r requirements-lock.txt`, and `.venv\Scripts\python run.py`.
 
+## Automatic driver submission
+
+On the project Mac, start `.venv/bin/python run.py --scratch-v2` from this directory. Open [Driver upload](http://127.0.0.1:5065/) and enter the truck ID. Select all the photos, check the previews, and choose **Submit inspection**. The driver receipt and fleet desk update as analysis runs. Keep the receipt link to see later fleet findings or submit more photos to the same record. For a known vehicle, the fleet team can create a record first and open its driver upload link.
+
+The [fleet desk](http://127.0.0.1:5065/review) shows model evidence and lets a reviewer correct the component, choose an exact checklist view and record a finding. Automatic suggestions never complete a checklist, confirm repairs or approve a vehicle. The two screens share a local server and provide no authentication or role isolation. Keep this prototype on localhost.
+
+The web app queues every accepted upload in SQLite. A background worker checks image quality, uses CLIP to suggest one primary component, then runs the available tire or body model on corresponding views. Similarity thresholds are experimental and can misroute unfamiliar images. A mixed photo may show secondary components that do not get checked. Other views and uncertain assignments go to review. A reviewer edit supersedes queued analysis. Restarting the same workspace resumes unfinished uploads. The optional `--resume-unassigned` startup flag includes earlier unchanged photos without saved assignments, findings, views or notes.
+
+For setup on another machine, install the training requirements and run `training/.venv/bin/python training/route_photo.py --prepare` from the repository root. This downloads pinned [CLIP ONNX files](https://huggingface.co/Xenova/clip-vit-base-patch32/tree/6b7c523703ae26e39be4b03774966f8571c7f523), verifies hashes and encodes the local prompts. Repeat after prompt changes. Screening runs locally. The tire and body checkpoints described below are separate prerequisites. Unavailable models leave the photos for manual review.
+
 ## Experimental tire workspace
 
 With the local v2 classifier installed, run `.venv/bin/python run.py --tire-v2` from this directory. The [v2 workspace](http://127.0.0.1:5061/) keeps its data under `instance/tire-v2`. See [tire v2 evaluation and retry instructions](docs/TIRE_V2_EVALUATION.md) for the public tests and limits.
@@ -76,3 +86,19 @@ Tests use generated color images in temporary directories, not training data. Br
 ## Implementation references
 
 Upload limits follow [Flask's file upload documentation](https://flask.palletsprojects.com/en/stable/patterns/fileuploads/). Image decoding and size protection use [Pillow](https://pillow.readthedocs.io/en/stable/reference/Image.html); orientation correction uses [ImageOps.exif_transpose](https://pillow.readthedocs.io/en/stable/reference/ImageOps.html#PIL.ImageOps.exif_transpose).
+
+### Optional photo observations with Qwen
+
+With Qwen2.5-VL 3B installed in Ollama, start Ollama on loopback and pass its port to FleetLens. This adds per-photo descriptions and visibility notes in both dashboards and the report export.
+
+```sh
+OLLAMA_HOST=127.0.0.1:11435 OLLAMA_NO_CLOUD=1 ollama serve
+```
+
+From the repository root, start FleetLens in another terminal.
+
+```sh
+truck-pti/.venv/bin/python truck-pti/run.py --scratch-v2 --vision-port 11435
+```
+
+New uploads enter the observation queue automatically. For existing inspections, use **Add visual observations** on the fleet desk. The tire and scratch checks remain separate because their localized alerts serve different purposes. Verify language model observations against the original photo.

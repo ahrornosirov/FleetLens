@@ -32,10 +32,22 @@ def evidence_summary(photos, view_checklist, components):
             for number, detection in enumerate(body['detections'], 1):
                 label = body_check.LABELS[detection['kind']]
                 cues.append(dict(source='body', label=f'{label} {number}', box=detection['box'],
-                                 score=detection['confidence'], action='Review the experimental box on the photo.'))
+                                 score=detection['confidence'],
+                                 action='Check the repeating pattern for rivets or fasteners.'
+                                 if detection.get('repeating_detail') else 'Review the experimental box on the photo.'))
+        vision = photo.get('vision_observation')
+        if isinstance(vision, dict):
+            for item in vision.get('visible_defects') or []:
+                where = f" ({item['where']})" if item.get('where') else ''
+                cues.append(dict(source='ai', label='AI noted: ' + item['what'] + where, box=None, score=None,
+                                 action='Fleet to verify the AI note on the photo.'))
         incomplete = bool(tire and (tire['status']=='insufficient' or
                           any(t['status']=='insufficient' for t in tire['tires'])))
-        if component and component not in ('tires_wheels', 'body_panels'):
+        automatic_status = {'queued':'awaiting_analysis','uncertain':'unclear_view',
+                            'retake':'retake_suggested','unavailable':'screening_unavailable'}.get(photo.get('auto_state'))
+        if automatic_status and not (tire or body):
+            screen = automatic_status
+        elif component and component not in ('tires_wheels', 'body_panels'):
             screen = 'manual_review'
         elif cues:
             screen = 'candidate_found'
