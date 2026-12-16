@@ -7,6 +7,7 @@ import base64
 import io
 import json
 import subprocess
+import time
 from urllib.request import Request, build_opener, ProxyHandler
 
 from PIL import Image, ImageOps
@@ -64,8 +65,12 @@ def free_memory_percent():
 
 
 def analyze(path, port):
-    free = free_memory_percent()
-    if free is not None and free < MIN_FREE_PERCENT:
+    for _ in range(12):   # wait up to a minute for a detector subprocess to release memory
+        free = free_memory_percent()
+        if free is None or free >= MIN_FREE_PERCENT:
+            break
+        time.sleep(5)
+    else:
         raise OSError(f'Only {free}% memory free; skipping vision model.')
     opener = build_opener(ProxyHandler({}))
     with Image.open(path) as source:

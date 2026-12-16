@@ -8,6 +8,7 @@ __pycache__/
 .playwright-cli/
 /output/playwright/
 /outputs/*/FleetLens_*Review.xlsx
+/FleetLens_Final_Submission/**/FleetLens_*Review.xlsx
 .env
 .env.*
 
@@ -25,8 +26,8 @@ training/prepared*/
 *environment-lock.txt
 *.rar
 *.zip
-!/outputs/FleetLens/FleetLens_Presentation_Overleaf.zip
-!/outputs/FleetLens/FleetLens_Project_Report_Overleaf.zip
+!/FleetLens_Final_Submission/*.zip
+!/FleetLens_Final_Submission/earlier_versions/*.zip
 *.whl
 *.pt
 *.pth

@@ -16,7 +16,7 @@ A repair decision comes from the technician. A photo can show surface damage whi
 | Wheel detection | A fleet-tuned YOLO11n locates wheels in truck photos. | Across 17 reserved photos from two sequences, wheel matches increased from 7 to 31 of 36 draft boxes. The full app produced matched scores for 30 of 36. [Wheel experiment](../../training/runs/pti-wheel-finetune-v1/README.md) |
 | Visible tire condition | Four classifiers use the same frozen image features and different training photos. The live app uses the original pilot, model A. | TyreNet-only model D scored 95.7% on 347 reserved TyreNet images. On 90 fresh commercial images, it caught 46/47 labeled defects and falsely flagged 7/43 good images. [Four-model comparison](../../training/runs/tire-sources-v1/README.md) |
 | Fleet evidence | 126 unique photos, a shared labeling desk and three independent practice workspaces for the same ten photos. | The active desk has zero completed condition reviews. The test entry in a backup is excluded. All three practice queues have 0/10 completed as of this update. [Reviewed-region results](../../training/runs/tire-sources-v1/fleet_status.json) |
-| Academic deliverables | Presentation, report and editable Overleaf sources. | Revise the final results after the fleet evaluation. [Current deliverables](../../outputs/FleetLens) |
+| Academic deliverables | Presentation, report and editable Overleaf sources. | Revise the final results after the fleet evaluation. [Current deliverables](../../FleetLens_Final_Submission) |
 
 ## Ten parts to complete
 

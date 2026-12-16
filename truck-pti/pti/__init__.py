@@ -14,7 +14,7 @@ from contextlib import closing
 from pathlib import Path
 
 from flask import Flask, abort, g, jsonify, render_template, request, send_from_directory, session
-from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
+from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
 from werkzeug.exceptions import HTTPException
 
 from . import automatic, body_check, checklist, maintenance, tire_check
@@ -67,25 +67,38 @@ CREATE TABLE IF NOT EXISTS body_checks (
 
 
 def quality_checks(image):
-    """Uncalibrated capture hints, never defect or roadworthiness predictions."""
-    gray = ImageOps.grayscale(image)
-    gray.thumbnail((512, 512))
-    brightness = ImageStat.Stat(gray).mean[0]
+    """Capture hints, never defect or roadworthiness predictions.
+
+    Cutoffs were set on 126 labeled November field photos (dark night shots, hazy/glare
+    lenses, soft focus); they flag about half of the poor photos and a few good night shots.
+    """
+    rgb = image.convert('RGB')
+    rgb.thumbnail((512, 512))
+    gray = ImageOps.grayscale(rgb)
+    stats = ImageStat.Stat(gray)
+    brightness = stats.mean[0]
+    histogram = gray.histogram()
+    dark_share = sum(histogram[:40]) / max(1, sum(histogram))
     edges = gray.filter(ImageFilter.FIND_EDGES)
     edges = edges.crop((2, 2, edges.width - 2, edges.height - 2)) if min(edges.size) > 4 else edges
     edge_variance = ImageStat.Stat(edges).var[0]
+    sharpness = ImageStat.Stat(gray.filter(ImageFilter.Kernel((3, 3), [0, 1, 0, 1, -4, 1, 0, 1, 0], 1, 128))).var[0]
+    red, green, blue = rgb.split()
+    haze = ImageStat.Stat(ImageChops.darker(red, ImageChops.darker(green, blue)).filter(ImageFilter.MinFilter(15))).mean[0]
     flags = []
-    if brightness < 45:
+    if brightness < 45 or (brightness < 70 and dark_share >= .4):
         flags.append('Low light')
     if brightness > 235:
         flags.append('Very bright')
+    if haze >= 100 and sharpness < 420 and stats.stddev[0] <= 60:
+        flags.append('Hazy or glare — wipe the lens or change angle')
     if min(image.size) < 480:
         flags.append('Low resolution')
-    if edge_variance < 60:
+    if edge_variance < 60 or sharpness < 250:
         flags.append('Low detail — check focus')
-    return {'flags': flags, 'brightness': round(brightness, 1),
-            'edge_variance': round(edge_variance, 1), 'width': image.width,
-            'height': image.height, 'method': 'uncalibrated capture heuristics'}
+    return {'flags': flags, 'brightness': round(brightness, 1), 'dark_share': round(dark_share, 3),
+            'edge_variance': round(edge_variance, 1), 'sharpness': round(sharpness, 1), 'haze': round(haze, 1),
+            'width': image.width, 'height': image.height, 'method': 'capture heuristics tuned on 126 field photos'}
 
 
 def create_app(test_config=None):

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf }}">
+<title>PTI label desk</title>
+<style>
+  :root { --navy:#14233C; --blue:#2C5D99; --soft:#EEF3F9; --line:#d5dde8; --amber:#E8A317; --red:#C0392B; --green:#2E7D4F; }
+  * { box-sizing:border-box }
+  body { margin:0; font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; color:#1b2433; background:#f5f7fa; height:100vh; display:flex; flex-direction:column }
+  header { background:var(--navy); color:#fff; padding:10px 18px; display:flex; align-items:center; gap:18px }
+  header h1 { font-size:16px; margin:0 }
+  header .progress { flex:1; display:flex; align-items:center; gap:10px; font-size:13px; color:#c9d5e6 }
+  header progress { width:220px; height:8px }
+  header a { color:#c9d5e6; font-size:13px }
+  main { flex:1; display:grid; grid-template-columns:150px 1fr 340px; min-height:0 }
+  #list { overflow:auto; border-right:1px solid var(--line); background:#fff; margin:0; padding:6px; list-style:none }
+  #list li { padding:5px 8px; border-radius:5px; cursor:pointer; display:flex; justify-content:space-between; font-size:13px }
+  #list li:hover { background:var(--soft) } #list li.current { background:var(--blue); color:#fff }
+  #list .dot { width:9px; height:9px; border-radius:50%; background:#cfd6df; margin-top:4px }
+  #list .dot.done { background:var(--green) } #list .dot.defect { background:var(--red) }
+  #stage { position:relative; display:flex; align-items:center; justify-content:center; padding:12px; min-height:0; background:#1d2633 }
+  #wrap { position:relative; max-width:100%; max-height:100%; }
+  #photo { display:block; max-width:100%; max-height:calc(100vh - 90px); user-select:none; -webkit-user-drag:none }
+  #overlay { position:absolute; inset:0; cursor:crosshair }
+  .box { position:absolute; border:3px solid var(--red); pointer-events:none }
+  .box span { position:absolute; left:-3px; top:-22px; background:var(--red); color:#fff; font-size:11px; padding:2px 5px; white-space:nowrap }
+  .box.suggest { border:2px dashed var(--amber) } .box.suggest span { background:var(--amber); color:#000 }
+  #panel { overflow:auto; background:#fff; border-left:1px solid var(--line); padding:14px 16px 90px }
+  h2 { font-size:15px; margin:0 0 2px } .muted { color:#6a7686; font-size:12px }
+  h3 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:#4a5a70; margin:16px 0 6px }
+  .chips { display:flex; flex-wrap:wrap; gap:6px }
+  .chips button { border:1px solid var(--line); background:#fff; border-radius:16px; padding:5px 10px; font-size:13px; cursor:pointer }
+  .chips button.on { background:var(--blue); border-color:var(--blue); color:#fff }
+  .chips button.ai::after { content:" AI"; font-size:10px; font-weight:700; color:var(--amber) }
+  .chips button.on.ai::after { color:#ffd77a }
+  .hint { background:#FBF3DF; border:1px solid #efd9a0; border-radius:6px; padding:8px 10px; font-size:12.5px }
+  .hint b { color:#7a5600 }
+  #defects { list-style:none; margin:0; padding:0 }
+  #defects li { display:flex; gap:6px; align-items:center; margin-bottom:6px }
+  #defects select { flex:1 } select, textarea, input { font:inherit; padding:5px; border:1px solid var(--line); border-radius:5px; width:100% }
+  .small { font-size:12px; padding:4px 8px; border:1px solid var(--line); background:#fff; border-radius:5px; cursor:pointer; white-space:nowrap }
+  .actions { position:fixed; right:0; bottom:0; width:340px; background:#fff; border-top:1px solid var(--line); padding:10px 16px; display:flex; gap:8px; align-items:center }
+  .primary { flex:1; background:var(--blue); color:#fff; border:0; border-radius:6px; padding:10px; font-weight:600; cursor:pointer }
+  #msg { font-size:12px; min-height:16px; margin-top:6px } #msg.err { color:var(--red) } #msg.ok { color:var(--green) }
+</style>
+</head>
+<body>
+<header>
+  <h1>PTI label desk</h1>
+  <div class="progress"><progress id="prog" value="0" max="1"></progress><span id="progText"></span></div>
+  <a href="/export.json">Export JSON</a><a href="/export.csv">Export CSV</a>
+</header>
+<main>
+  <ul id="list"></ul>
+  <div id="stage"><div id="wrap"><img id="photo" alt="Photo being labeled"><div id="overlay"></div></div></div>
+  <section id="panel">
+    <h2 id="name"></h2><div class="muted" id="orig"></div>
+    <div id="hint" class="hint" style="margin-top:10px" hidden></div>
+    <h3>1 · What part does the photo show?</h3><div class="chips" id="component"></div>
+    <h3>2 · Condition</h3><div class="chips" id="condition"></div>
+    <h3>3 · Photo quality</h3><div class="chips" id="quality"></div>
+    <h3>4 · Damage boxes</h3>
+    <div class="muted" style="margin-bottom:6px">Drag on the photo to box each defect, then set its type.</div>
+    <label class="muted">Type for new boxes<select id="newType"></select></label>
+    <ul id="defects" style="margin-top:8px"></ul>
+    <div id="suggestBoxes"></div>
+    <h3>Notes</h3><textarea id="notes" rows="2" maxlength="1000" placeholder="Optional"></textarea>
+    <h3>Reviewer</h3><input id="reviewer" maxlength="80" placeholder="Your name or initials">
+    <div id="msg"></div>
+  </section>
+</main>
+<div class="actions">
+  <button class="small" id="prev" title="Previous (←)">←</button>
+  <button class="primary" id="save">Save &amp; next (Enter)</button>
+  <button class="small" id="next" title="Next (→)">→</button>
+</div>
+<script>
+const OPT = {{ options|tojson }};
+const csrf = document.querySelector('meta[name="csrf-token"]').content;
+const $ = id => document.getElementById(id);
+let photos = [], index = 0, state = null, suggestion = null;
+
+function chips(el, options, key) {
+  el.replaceChildren(...Object.entries(options).map(([value, label]) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.value = value;
+    b.onclick = () => { state[key] = value; render(); }; return b; }));
+}
+chips($('component'), OPT.components, 'component');
+chips($('condition'), OPT.conditions, 'condition');
+chips($('quality'), OPT.quality, 'quality');
+$('newType').replaceChildren(...Object.entries(OPT.defects).map(([v, l]) => new Option(l, v)));
+
+const VISION_PART = { tires_wheels:'tires_wheels', body_panels:'body_panels', lights_reflectors:'lights_reflectors',
+  mirrors_glass:'mirrors_glass', air_connections:'air_connections', electrical:'electrical', landing_gear:'landing_gear',
+  undercarriage:'undercarriage', other:'other' };
+const VISION_QUALITY = { good:'good', blurry:'blurry', too_dark:'too_dark', too_far:'too_far', partly_cut_off:'cut_off' };
+
+function suggestedComponent() {
+  if (!suggestion) return null;
+  return suggestion.component || VISION_PART[suggestion.vision?.component] || null;
+}
+
+const DEFAULT_TYPE = { tires_wheels:'tire_tread_wear', body_panels:'body_scratch', lights_reflectors:'light_broken' };
+function render() {
+  if (DEFAULT_TYPE[state.component] && render.lastComponent !== state.component) $('newType').value = DEFAULT_TYPE[state.component];
+  render.lastComponent = state.component;
+  for (const [el, key] of [[$('component'),'component'],[$('condition'),'condition'],[$('quality'),'quality']])
+    for (const b of el.children) b.classList.toggle('on', b.dataset.value === state[key]);
+  const ai = suggestedComponent();
+  for (const b of $('component').children) b.classList.toggle('ai', b.dataset.value === ai);
+  $('defects').replaceChildren(...state.defects.map((d, i) => {
+    const li = document.createElement('li'), sel = document.createElement('select'), del = document.createElement('button');
+    sel.append(...Object.entries(OPT.defects).map(([v, l]) => new Option(l, v)));
+    sel.value = d.type; sel.onchange = () => { d.type = sel.value; drawBoxes(); };
+    del.className = 'small'; del.textContent = 'Remove'; del.onclick = () => { state.defects.splice(i, 1);
+      if (!state.defects.length && state.condition === 'visible_defect') state.condition = null; render(); };
+    const n = document.createElement('b'); n.textContent = (i + 1) + '.';
+    li.append(n, sel, del); return li; }));
+  const sb = (suggestion?.boxes || []);
+  $('suggestBoxes').replaceChildren(...(sb.length ? [Object.assign(document.createElement('button'), {
+    className:'small', textContent:`Accept ${sb.length} model box${sb.length>1?'es':''} (dashed)`,
+    onclick:() => { for (const s of sb) state.defects.push({ box:s.box, type: s.kind === 'body_dent' ? 'body_dent' :
+      s.kind === 'body_scratch' ? 'body_scratch' : 'tire_tread_wear' });
+      state.condition = 'visible_defect'; suggestion.boxes = []; render(); } })] : []));
+  drawBoxes();
+}
+
+function drawBoxes() {
+  const ov = $('overlay'); ov.replaceChildren();
+  const add = (box, label, cls) => { const d = document.createElement('div'); d.className = 'box ' + (cls || '');
+    d.style.left = box[0]*100+'%'; d.style.top = box[1]*100+'%'; d.style.width = (box[2]-box[0])*100+'%'; d.style.height = (box[3]-box[1])*100+'%';
+    const s = document.createElement('span'); s.textContent = label; d.append(s); ov.append(d); };
+  (suggestion?.boxes || []).forEach(b => add(b.box, 'model ' + (b.score ?? 0).toFixed(2), 'suggest'));
+  state.defects.forEach((d, i) => add(d.box, (i+1) + ' · ' + OPT.defects[d.type]));
+}
+
+// Box drawing
+let start = null, ghost = null;
+$('overlay').addEventListener('mousedown', e => {
+  const r = $('overlay').getBoundingClientRect(); start = [(e.clientX-r.left)/r.width, (e.clientY-r.top)/r.height];
+  ghost = document.createElement('div'); ghost.className = 'box'; $('overlay').append(ghost); });
+window.addEventListener('mousemove', e => { if (!start) return;
+  const r = $('overlay').getBoundingClientRect(); const x = Math.min(Math.max((e.clientX-r.left)/r.width,0),1), y = Math.min(Math.max((e.clientY-r.top)/r.height,0),1);
+  ghost.style.left = Math.min(start[0],x)*100+'%'; ghost.style.top = Math.min(start[1],y)*100+'%';
+  ghost.style.width = Math.abs(x-start[0])*100+'%'; ghost.style.height = Math.abs(y-start[1])*100+'%'; });
+window.addEventListener('mouseup', e => { if (!start) return;
+  const r = $('overlay').getBoundingClientRect(); const x = Math.min(Math.max((e.clientX-r.left)/r.width,0),1), y = Math.min(Math.max((e.clientY-r.top)/r.height,0),1);
+  const box = [Math.min(start[0],x), Math.min(start[1],y), Math.max(start[0],x), Math.max(start[1],y)]; start = null;
+  if (box[2]-box[0] > 0.01 && box[3]-box[1] > 0.01) { state.defects.push({ box, type: $('newType').value }); state.condition = 'visible_defect'; }
+  render(); });
+
+async function load(i) {
+  index = (i + photos.length) % photos.length;
+  const p = photos[index];
+  const data = await (await fetch('/api/photos/' + p.photo)).json();
+  suggestion = data.suggestion ? structuredClone(data.suggestion) : null;
+  const saved = data.label;
+  const reviewer = localStorage.getItem('reviewer') || '';
+  const draft = !saved && data.draft;
+  if (saved) { state = structuredClone(saved); suggestion && (suggestion.boxes = []); }
+  else if (draft) { state = structuredClone(data.draft); state.reviewer = reviewer; }
+  else {
+    const q = suggestion?.vision?.photo_quality;
+    state = { component: suggestedComponent(), condition: null, quality: VISION_QUALITY[q] || null, defects: [], notes: '', reviewer };
+  }
+  state.reviewer ||= reviewer;
+  $('photo').src = '/image/' + p.photo;
+  $('name').textContent = `${p.photo} (${index+1} of ${photos.length})`;
+  $('orig').textContent = 'Original file: ' + p.original + (saved ? ' · labeled' : draft ? ' · draft, not saved yet' : '');
+  const v = suggestion?.vision;
+  $('hint').hidden = !suggestion && !draft;
+  if (suggestion || draft) {
+    const parts = [];
+    if (draft) parts.push('<b>Claude draft pre-filled below.</b> Check it against the photo, fix anything wrong, then save.' +
+      (data.draft.notes ? ' Draft note: ' + escapeHTML(data.draft.notes) : ''));
+    if (v?.summary) parts.push('<b>AI:</b> ' + escapeHTML(v.summary));
+    if (v?.visible_defects?.length) parts.push('<b>AI defect notes:</b> ' + v.visible_defects.map(d => escapeHTML(d.what + (d.where ? ' (' + d.where + ')' : ''))).join('; '));
+    if (suggestion?.boxes?.length) parts.push(`<b>Detector:</b> ${suggestion.boxes.length} possible damage box(es), shown dashed`);
+    if (suggestion?.quality?.flags?.length) parts.push('<b>Quality hints:</b> ' + suggestion.quality.flags.map(escapeHTML).join(', '));
+    parts.push('<span class="muted">Suggestions only. Check the photo yourself.</span>');
+    $('hint').innerHTML = parts.join('<br>');
+  }
+  $('notes').value = state.notes || ''; $('reviewer').value = state.reviewer || '';
+  $('msg').textContent = ''; $('msg').className = '';
+  renderList(); render();
+}
+function escapeHTML(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function renderList() {
+  const done = photos.filter(p => p.labeled).length;
+  $('prog').max = photos.length; $('prog').value = done; $('progText').textContent = `${done} of ${photos.length} labeled`;
+  $('list').replaceChildren(...photos.map((p, i) => { const li = document.createElement('li');
+    li.className = i === index ? 'current' : ''; li.onclick = () => load(i);
+    const t = document.createElement('span'); t.textContent = p.photo.replace('.png','');
+    const d = document.createElement('span'); d.className = 'dot' + (p.labeled ? (p.condition === 'visible_defect' ? ' defect' : ' done') : '');
+    li.append(t, d); return li; }));
+  $('list').children[index]?.scrollIntoView({ block:'nearest' });
+}
+
+async function save() {
+  state.notes = $('notes').value; state.reviewer = $('reviewer').value; localStorage.setItem('reviewer', state.reviewer);
+  const r = await fetch('/api/photos/' + photos[index].photo, { method:'POST',
+    headers:{ 'Content-Type':'application/json', 'X-CSRF-Token':csrf }, body: JSON.stringify(state) });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) { $('msg').textContent = out.error || 'Could not save.'; $('msg').className = 'err'; return; }
+  photos[index].labeled = true; photos[index].condition = state.condition;
+  const nextPending = photos.findIndex((p, i) => i > index && !p.labeled);
+  load(nextPending >= 0 ? nextPending : index + 1);
+}
+
+$('save').onclick = save; $('prev').onclick = () => load(index - 1); $('next').onclick = () => load(index + 1);
+document.addEventListener('keydown', e => {
+  if (['TEXTAREA','INPUT','SELECT'].includes(document.activeElement.tagName)) return;
+  if (e.key === 'Enter') { e.preventDefault(); save(); }
+  if (e.key === 'ArrowRight') load(index + 1);
+  if (e.key === 'ArrowLeft') load(index - 1);
+});
+
+(async () => {
+  photos = await (await fetch('/api/photos')).json();
+  const first = photos.findIndex(p => !p.labeled);
+  load(first >= 0 ? first : 0);
+})();
+</script>
+</body>
+</html>

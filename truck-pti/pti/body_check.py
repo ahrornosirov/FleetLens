@@ -6,6 +6,9 @@ from .tire_check import TRAINING, model_python, run_analysis
 SCRIPT = TRAINING / 'check_body_photo.py'
 WEIGHTS = TRAINING / 'runs/body-damage-12ep-v2/weights/best.pt'
 LABELS = {'body_scratch': 'Scratch', 'body_dent': 'Dent'}
+# Alert cutoff chosen on the 126 labeled November field photos: every lower-scoring box was a
+# false alert, and both confirmed panel defects scored above it. Small sample; revisit with more labels.
+ALERT_THRESHOLD = .40
 
 
 def available():
@@ -26,4 +29,7 @@ def analyze(photo, *, paired=False, scratch_v2=False):
                 or box[0] >= box[2] or box[1] >= box[3]
                 or not isinstance(score, (float, int)) or not isfinite(score) or not 0 <= score <= 1):
             raise ValueError('Invalid body detection.')
+    kept = [d for d in result['detections'] if d['confidence'] >= ALERT_THRESHOLD]
+    result.update(alert_threshold=ALERT_THRESHOLD, below_alert_threshold=len(result['detections']) - len(kept),
+                  detections=kept)
     return result

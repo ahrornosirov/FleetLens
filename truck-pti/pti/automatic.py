@@ -113,13 +113,22 @@ class PhotoQueue:
             self.rescue(db, photo, result.get('component'))
 
     def rescue(self, db, photo, component):
-        """When CLIP abstained but the vision model recognises a tire or panel, run that detector."""
-        if component not in SUPPORTED:
+        """When CLIP abstained, use the vision model's component: run the detector for a tire or
+        panel, otherwise label the photo and leave it for manual fleet review."""
+        if component not in self.components:
             return
         row = db.execute("""SELECT 1 FROM auto_checks a JOIN photos p ON p.id=a.photo_id
             WHERE a.photo_id=? AND a.state='uncertain' AND p.component='' AND p.finding='unreviewed'
             AND p.notes=''""", (photo['id'],)).fetchone()
         if row is None:
+            return
+        # Only the tire detector is trusted on a photo the router could not place; body
+        # alerts there were mostly false on field photos, so such photos go to manual review.
+        if component != 'tires_wheels':
+            with db:
+                db.execute("UPDATE auto_checks SET state='manual', suggestion=? WHERE photo_id=? AND state='uncertain'",
+                           (component, photo['id']))
+                db.execute("UPDATE photos SET component=? WHERE id=? AND component=''", (component, photo['id']))
             return
         config = self.app.config
         try:

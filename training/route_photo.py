@@ -25,7 +25,9 @@ PROMPTS = {
     'air_connections': ['red and blue air brake hoses on a semi truck', 'a close up of a gladhand air hose connector', 'a round rubber seal on a blue metal hose coupling'],
     'electrical': ['a close up of a round trailer electrical plug socket with pins', 'a seven pin electrical connector'],
     'mirrors_glass': ['a close up of a truck side mirror', 'a close up of a cracked windshield'],
-    'other': ['an unrelated object', 'a person', 'a document or screenshot', 'a landscape', 'a completely dark or blank image', 'a truck interior dashboard', 'a truck engine', 'the underside of a truck chassis'],
+    'other': ['an unrelated object', 'a person', 'a document or screenshot', 'a landscape', 'a completely dark or blank image', 'a truck interior dashboard', 'a truck engine', 'the underside of a truck chassis',
+              # Whole-tractor views: keep them away from the panel and tire damage checks.
+              'the front of a semi truck cab with headlights and grille', 'a full side view of a red or white tractor cab with sleeper', 'a whole semi truck tractor parked in a lot'],
 }
 KEY = hashlib.sha256(json.dumps(PROMPTS).encode()).hexdigest()[:12]
 EMBEDDINGS = BASE / f'prompts-{KEY}.npy'

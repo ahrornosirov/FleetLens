@@ -99,7 +99,7 @@ class AutomaticUpload(unittest.TestCase):
 
     def test_local_observation_does_not_change_primary_result(self):
         self.app.config['VISION_PORT'] = 11435
-        observation = dict(model='qwen2.5vl:3b', component='landing_gear', component_label='Landing gear', summary='Support legs.',
+        observation = dict(model='qwen2.5vl:3b', component='undercarriage', component_label='Undercarriage', summary='Chassis underside.',
                            visible_defects=[], photo_quality='good', photo_quality_label='Good photo')
         with (
             patch.object(automatic, 'analyze', return_value=('', 'uncertain', None)),
@@ -135,8 +135,24 @@ class AutomaticUpload(unittest.TestCase):
             photo, = report['photos']
             self.assertEqual(photo['component'],'tires_wheels')
             self.assertEqual(photo['auto_state'],'analyzed')
-            self.assertEqual(report['maintenance_report']['model_cue_photos'],1)
-            self.assertIn('AI noted: cut', report['maintenance_report']['evidence'][0]['model_cues'][0]['label'])
+            # The tire detector decides tire alerts; the AI note stays informational.
+            self.assertEqual(report['maintenance_report']['model_cue_photos'],0)
+
+    def test_vision_labels_unrouted_part_and_raises_ai_note(self):
+        self.app.config['VISION_PORT'] = 11435
+        observation = dict(model='qwen2.5vl:3b', component='air_connections', component_label='Air connections',
+                           summary='Green hose.', visible_defects=[dict(what='chafed hose', where='left')],
+                           photo_quality='good', photo_quality_label='Good photo')
+        with (
+            patch.object(automatic, 'analyze', return_value=('', 'uncertain', None)),
+            patch.object(automatic.vision, 'analyze', return_value=observation),
+        ):
+            item = self.upload([image()]).json['inspection']
+            self.finish()
+            report = self.client.get('/api/inspections/'+item['id']).json
+            photo, = report['photos']
+            self.assertEqual((photo['component'],photo['auto_state']),('air_connections','manual'))
+            self.assertIn('AI noted: chafed hose', report['maintenance_report']['evidence'][0]['model_cues'][0]['label'])
 
     def test_vision_parse_drops_empty_defects(self):
         result = automatic.vision.parse_result(dict(component='body_panels', summary='Trailer wall.',

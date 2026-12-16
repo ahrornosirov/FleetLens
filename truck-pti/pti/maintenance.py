@@ -36,7 +36,8 @@ def evidence_summary(photos, view_checklist, components):
                                  action='Check the repeating pattern for rivets or fasteners.'
                                  if detection.get('repeating_detail') else 'Review the experimental box on the photo.'))
         vision = photo.get('vision_observation')
-        if isinstance(vision, dict):
+        # Tires and panels have trained detectors; there the AI text stays an informational note.
+        if isinstance(vision, dict) and component not in ('tires_wheels', 'body_panels'):
             for item in vision.get('visible_defects') or []:
                 where = f" ({item['where']})" if item.get('where') else ''
                 cues.append(dict(source='ai', label='AI noted: ' + item['what'] + where, box=None, score=None,
