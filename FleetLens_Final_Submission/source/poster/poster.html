@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FleetLens poster</title>
+<style>
+  @page { size: A4; margin: 0; }
+  :root { --navy:#1B3A5C; --teal:#1F7A8C; --orange:#D9692B; --ink:#2B3640; --muted:#5B6773; --card:#EEF2F6; --rule:#C9D2DB; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 210mm; height: 297mm; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); font-size: 9.3pt; line-height: 1.38;
+         padding: 9mm 13mm 8mm; display: flex; flex-direction: column; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  h1, h2, .num { font-family: "Avenir Next", "Helvetica Neue", sans-serif; }
+  .kicker { color: var(--teal); font-weight: 700; font-size: 8pt; letter-spacing: .14em; }
+  h1 { color: var(--navy); font-size: 25pt; line-height: 1.06; font-weight: 700; margin: 2.5mm 0 2mm; letter-spacing: -.01em; }
+  .sub { font-size: 10.8pt; color: var(--muted); }
+  .by { margin-top: 1.5mm; font-size: 8.5pt; white-space: nowrap; }
+  .by b { color: var(--ink); }
+  header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1.6pt solid var(--navy); padding-bottom: 3mm; }
+  .pipe { width: 52mm; font-size: 7.4pt; color: var(--muted); counter-reset: s; }
+  .pipe div { background: var(--card); color: var(--navy); font-weight: 700; border-radius: 3px; padding: .5mm 2mm; margin-top: .8mm; white-space: nowrap; counter-increment: s; }
+  .pipe div::before { content: counter(s) '  '; color: var(--teal); }
+  .pipe span { display: inline-block; background: var(--card); color: var(--navy); font-weight: 700; border-radius: 3px; padding: .5mm 1.6mm; margin: .5mm 0 .5mm 1mm; }
+  .pipe .arrow { background: none; color: var(--muted); padding: 0; margin: 0; font-weight: 400; }
+  h2 { color: var(--navy); font-size: 12.5pt; font-weight: 700; margin: 0 0 2mm; }
+  .row { display: grid; gap: 8mm; margin-top: 4.2mm; }
+  .two { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .wide { grid-template-columns: minmax(0,1.62fr) minmax(0,1fr); }
+  .wide img { height: 41mm; object-fit: contain; object-position: left top; }
+  ol { padding-left: 4.5mm; } li { margin-bottom: 1.2mm; }
+  .card { background: var(--card); border-radius: 2.5mm; padding: 2mm 4mm; display: grid; grid-template-columns: 28mm 1fr; align-items: center; gap: 3mm; margin-bottom: 2.2mm; }
+  .num { font-size: 19pt; font-weight: 700; color: var(--teal); white-space: nowrap; line-height: 1; }
+  .num.o { color: var(--orange); } .num.n { color: var(--navy); }
+  .card p { font-size: 8.6pt; line-height: 1.32; }
+  figure img { width: 100%; display: block; }
+  figcaption, .cap { font-size: 8.6pt; margin-top: 1.5mm; }
+  .pair { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 2.5mm; align-items: start; }
+  .pair img { width: 100%; border-radius: 1.5mm; height: 33mm; object-fit: cover; }
+  .tag { font-size: 7.4pt; color: var(--muted); margin-top: .8mm; }
+  .legend { font-size: 7.4pt; color: var(--muted); margin-bottom: 1.5mm; }
+  .sw { display: inline-block; width: 7pt; height: 7pt; border: 1.6pt solid; vertical-align: -1pt; margin: 0 1mm 0 2.5mm; }
+  footer { margin-top: auto; border-top: .8pt solid var(--rule); padding-top: 2.5mm; font-size: 8.8pt; display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
+  footer .meta { font-size: 7.9pt; color: var(--muted); }
+  .ph { background: #FFF3C4; padding: 0 1mm; border-radius: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="kicker">COMPUTER VISION · FINAL PROJECT</div>
+    <h1>Can small local models triage<br>truck pre-trip photos?</h1>
+    <div class="sub">FleetLens: pre-trip photo triage that runs on a laptop</div>
+    <div class="by"><b>Dream Team</b> · Axror Nosirov 230085 · Jahongir Islomov 230033 · Abbos Obidxojayev 221297</div>
+  </div>
+  <div class="pipe">
+    <div>Driver uploads photos</div><div>CLIP routes each to a part</div><div>Tire &amp; panel detectors</div><div>Local AI inspector notes</div><div>Fleet team reviews</div>
+  </div>
+</header>
+
+<div class="row two">
+  <section>
+    <h2>Question</h2>
+    <p>Drivers send 20–30 phone photos per pre-trip inspection, and fleet staff check each one by hand. Can laptop-sized models sort them, flag likely damage and ask for retakes, <b>without ever clearing a truck</b>?</p>
+    <h2 style="margin-top:3mm">Method</h2>
+    <ol>
+      <li><b>Route</b> photos to a part with CLIP; abstain when unsure.</li>
+      <li><b>Detect</b> tire damage and panel scratches/dents (YOLO11n).</li>
+      <li><b>Describe</b> each photo with local Qwen2.5-VL 3B; it may raise, never clear, a concern.</li>
+      <li><b>Evaluate</b> on 126 labeled field PTI photos.</li>
+    </ol>
+  </section>
+  <section>
+    <h2>Key findings</h2>
+    <div class="card"><div class="num">27 → 9</div><p>false damage alerts on 126 photos after routing and cutoff fixes; the <b>same 8 real defects</b> are still found.</p></div>
+    <div class="card"><div class="num o">0 → 10</div><p>of 25 dark, hazy or blurry photos now get a <b>retake hint</b> (5 of 101 good ones too).</p></div>
+    <div class="card"><div class="num n">13 vs 8</div><p>damaged photos (of 18) noticed by the <b>local AI</b> vs. detectors; half its alerts are wrong.</p></div>
+  </section>
+</div>
+
+<div class="row wide">
+  <figure>
+    <h2>Results: fewer false alarms, same defects found</h2>
+    <img src="img/chart_before_after.png" alt="Before and after bar chart">
+    <figcaption>False alerts fall by two thirds without losing a real find.</figcaption>
+  </figure>
+  <figure>
+    <h2>What the detectors catch</h2>
+    <img src="img/chart_by_type.png" alt="Detection by defect type">
+    <figcaption>Cracks are found; <b>wear, dents and mudflaps are not</b>.</figcaption>
+  </figure>
+</div>
+
+<div class="row two">
+  <section>
+    <h2>Failure 1: same score, opposite truth</h2>
+    <div class="legend"><span class="sw" style="border-color:#E8483C"></span>detector box <span class="sw" style="border-color:#FFC400;border-style:dashed"></span>labeled damage</div>
+    <div class="pair">
+      <div><img src="img/fail_panel_clean.jpg" alt="Clean door with brackets flagged"><div class="tag">Clean rear door: locking-bar brackets flagged (0.49, 0.54)</div></div>
+      <div><img src="img/fail_panel_real.jpg" alt="Damaged trailer corner"><div class="tag">Dented corner post: box lands on a sticker (0.49)</div></div>
+    </div>
+    <p class="cap">A clean door and a damaged trailer score the same, so no cutoff can separate them: the panel model has to learn trailer hardware.</p>
+  </section>
+  <section>
+    <h2>Failure 2: cracks yes, wear no</h2>
+    <div class="legend"><span class="sw" style="border-color:#E8483C"></span>damage alert <span class="sw" style="border-color:#1FAA78"></span>tire seen, no alert <span class="sw" style="border-color:#FFC400;border-style:dashed"></span>label</div>
+    <div class="pair">
+      <div><img src="img/tire_caught.jpg" alt="Cracked tire flagged"><div class="tag">Cracked, peeling tread: flagged (0.59–0.83)</div></div>
+      <div><img src="img/tire_missed.jpg" alt="Worn tire missed"><div class="tag">Worn shoulders at night: missed (0.11–0.32)</div></div>
+    </div>
+    <p class="cap">The classifier learned surface cracks; evenly worn shoulders look normal to it. All 3 worn tires were missed.</p>
+  </section>
+</div>
+
+<footer>
+  <p><b>Conclusion.</b> Small local models can sort PTI photos, point at evidence and ask for retakes, but they are <b>triage, not inspection</b>: every truck still gets a human look. Next: confirm labels, retrain tire-wear and panel models on fleet photos.</p>
+  <p class="meta">CLIP ViT-B/32 (ONNX) · YOLO11n · Qwen2.5-VL 3B via Ollama · Flask + SQLite · runs on an 18 GB MacBook.
+  Limits: 126 photos from one fleet, 18 with defects; labels are drafts by Claude from the photos, <b>not yet technician-confirmed</b>.<br>
+  Assistance: Claude (Anthropic) helped with code, draft labels and writing.</p>
+</footer>
+</body>
+</html>

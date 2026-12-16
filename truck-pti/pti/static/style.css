@@ -158,3 +158,17 @@ dialog p { color: var(--muted); margin: 6px 0 18px; }
 #region-dialog { width:min(840px,94vw); max-height:95vh; }
 #region-dialog form { display:flex; flex-direction:row-reverse; align-items:center; justify-content:space-between; gap:12px; overflow-wrap:anywhere; }
 #region-image { display:block; width:100%; height:60vh; object-fit:contain; background:#17273a; }
+.driver-link {color:#fff; text-underline-offset:4px; display:flex; align-items:center; min-height:44px}
+.auto-receipt {margin-top:16px; padding:12px; display:flex; flex-wrap:wrap; gap:8px 16px; justify-content:space-between; font-size:13px; background:#edf4ff; border-radius:6px}
+.auto-receipt a {color:var(--blue)}
+.auto-suggestion {display:grid; gap:5px; margin-bottom:15px}
+.auto-suggestion span {color:var(--muted); font-size:13px}
+.review-edit summary {font-weight:600; color:var(--blue); cursor:pointer; padding:10px 0}
+@media(max-width:720px){.driver-link + .workspace-label{display:none}.driver-link{margin-left:auto;font-size:12px}}
+
+.coverage .suggested {background:#edf4ff;color:#20529b;border-color:#bdd6fa}
+.coverage .suggested span {font-size:11px;font-weight:700}
+
+.vision-note { margin:12px 0; padding:12px; background:var(--pale); border-radius:6px; overflow-wrap:anywhere; }
+.vision-note h4 { margin-bottom:6px; }
+.vision-run { margin-top:10px; }

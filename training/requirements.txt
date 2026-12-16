@@ -2,3 +2,4 @@
 # Keep this environment separate from the web application.
 ultralytics>=8.3,<9
 Pillow>=12,<14
+onnxruntime>=1.20,<2

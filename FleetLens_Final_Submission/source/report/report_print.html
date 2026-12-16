@@ -1,0 +1,444 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>FleetLens Report</title><style>
+@page { size: A4; margin: 18mm 17mm; }
+body { font-family: "Charter","Georgia",serif; font-size: 10.5pt; line-height: 1.45; color:#1b2433; }
+h1.title { font-family: "Helvetica Neue",Arial,sans-serif; font-size: 26pt; color:#14233C; margin:0 0 4pt; text-align:center }
+.sub { text-align:center; font-size:13pt; color:#3B6EA8; margin:0 }
+.meta { text-align:center; color:#667; margin:6pt 0 16pt }
+.abstract { background:#EEF3F9; padding:10pt 14pt; border-radius:6px; font-size:10pt; margin-bottom:10pt }
+.abstract b { font-family: Arial,sans-serif }
+h1,h2,h3 { font-family:"Helvetica Neue",Arial,sans-serif; color:#14233C; break-after: avoid }
+h1 { font-size:15pt; margin:16pt 0 6pt; counter-increment: sec; counter-reset: sub }
+h1::before { content: counter(sec) ". " }
+h2 { font-size:12pt; margin:12pt 0 4pt; counter-increment: sub }
+h2::before { content: counter(sec) "." counter(sub) " " }
+body { counter-reset: sec fig tab }
+figure { margin: 10pt 0; text-align:center; break-inside: avoid }
+figure:has(figure) { break-inside: auto }
+figure figure { display:inline-block; vertical-align:top; width:31%; margin:0 1%; }
+figure img { max-width:100%; max-height:62mm; border:1px solid #dde3ea; border-radius:4px }
+#fig\:fleet img, figure:has(> img[src*="fleet_review"]) img { max-height:120mm }
+figure figure img { max-height:50mm }
+figcaption { font-size:9pt; color:#445; margin-top:3pt }
+table { border-collapse:collapse; margin:8pt auto; font-size:9pt; break-inside: avoid }
+th, td { border-bottom:1px solid #ccd5e0; padding:3pt 7pt; vertical-align:top; text-align:left }
+thead th, tr.header th { border-bottom:2px solid #14233C; font-family:Arial,sans-serif }
+code { font-size:9pt }
+a { color:#2C5D99; text-decoration:none }
+.pipe { font-family:Arial,sans-serif; font-size:8.5pt; }
+.pipe .row { display:flex; align-items:center; justify-content:center; gap:4pt }
+.pipe .col { display:flex; flex-direction:column; gap:5pt }
+.pipe .b { background:#EEF3F9; border:1.2px solid #14233C; border-radius:5px; padding:5pt 6pt; width:86pt; text-align:center; font-weight:bold }
+.pipe .b small { font-weight:normal; font-size:7.5pt }
+.pipe .b.g { background:#f1f1f1 } .pipe .b.r { background:#14233C; color:white }
+.pipe .ar { color:#2C5D99; font-size:14pt }
+.pipe .ai { margin:8pt auto 0; width:80%; background:#FBEBC5; border:1.2px dashed #b07a0c; border-radius:5px; padding:5pt; text-align:center }
+</style></head><body>
+<h1 class="title" style="counter-increment:none">FleetLens</h1><style>h1.title::before{content:none}</style>
+<p class="sub">Automated photo screening for truck pre-trip inspections</p>
+<p class="meta"><b>Dream Team</b> &middot; Axror Nosirov (230085) &middot; Jahongir Islomov (230033) &middot; Abbos Obidxojayev (221297)<br>Project report &middot; December 2026</p>
+<div class="abstract"><b>Abstract.</b> FleetLens lets a truck driver submit pre-trip inspection (PTI) photos by entering a truck ID and uploading every photo from the walkaround. The system then analyses each photo automatically and sends the results to the driver and the fleet team. A CLIP router identifies the truck part in each photo. Tire photos go to a YOLO11n wheel detector and a condition classifier. Body photos go to a multi-scale YOLO11n scratch and dent detector. A local vision-language model (Qwen2.5-VL 3B) writes a plain-language description of every photo, notes visible defects and labels photos that the router could not place. Everything runs locally on a laptop, with no cloud service. We tested the full pipeline on 22 real PTI photos from the field. All three clearly damaged tires and the visible panel scuffs were flagged. Seven photos received alerts: four are clearly real damage, two need a person to look, and one is likely a false alarm. FleetLens is a screening and triage tool. A person makes the final roadworthiness decision.</div>
+<h1 id="problem-and-goal">Problem and goal</h1>
+<p>A pre-trip inspection requires the driver to walk around the truck
+and check its tires, wheels, body panels, lights, air and electrical
+connections, and the undercarriage. Photo evidence is easy to collect
+but slow to review: a fleet manager receiving dozens of photos per truck
+per day cannot look at every one carefully.</p>
+<h4 id="goal.">Goal.</h4>
+<p>Keep the driver’s job as simple as possible: <em>enter truck ID <span
+class="math inline">→</span> upload all photos <span
+class="math inline">→</span> submit</em>. FleetLens must then, with no
+further input:</p>
+<ol>
+<li><p>recognise which truck component each photo shows;</p></li>
+<li><p>screen tires and body panels for visible damage and mark where it
+is;</p></li>
+<li><p>describe every photo in plain language and flag poor
+photos;</p></li>
+<li><p>deliver one report to the fleet team and a receipt to the driver,
+including any retake requests.</p></li>
+</ol>
+<h1 id="what-we-built">What we built</h1>
+<ul>
+<li><p><strong>Driver dashboard</strong> (<code>/driver</code>): truck
+ID field, multi-photo picker with previews, one <em>Submit
+inspection</em> button, then a live receipt showing progress, alerts per
+photo, AI notes and fleet retake requests.</p></li>
+<li><p><strong>Fleet dashboard</strong> (<code>/review</code>):
+inspection queue, a maintenance report listing each concern, highlighted
+boxes on every photo, reviewer findings, retake requests and export.</p></li>
+<li><p><strong>Automatic analysis queue</strong>: a durable
+SQLite-backed worker that processes photos one at a time. It survives
+restarts, and an edit by a fleet reviewer always takes priority over a
+model suggestion.</p></li>
+<li><p><strong>AI inspector</strong>: a local Qwen2.5-VL 3B model served
+by Ollama. It adds descriptions, defect notes and photo-quality hints,
+and labels photos the router could not place.</p></li>
+<li><p><strong>Memory guard and launcher</strong>: the AI inspector
+waits whenever macOS reports less than 10% free memory. A one-click
+script (<code>Start Smart FleetLens.command</code>) starts the model
+server and the app.</p></li>
+</ul>
+<figure id="fig:receipt" data-latex-placement="H">
+<figure id="fig:upload">
+<img src="figures/driver_upload.png" />
+<figcaption>Driver upload: truck ID and photos only.</figcaption>
+</figure>
+<figure id="fig:receipt">
+<img src="figures/driver_receipt.png" />
+<figcaption>Driver receipt after automatic analysis.</figcaption>
+</figure>
+<figcaption>Driver dashboard during the real-photo test (truck
+<code>PTI-TEST-2</code>, 22 photos).</figcaption>
+</figure>
+<h1 id="how-it-works">How it works</h1>
+<h2 id="pipeline">Pipeline</h2>
+<p>The figure below shows the path of every uploaded
+photo.</p>
+<figure id="fig:pipeline"><div class="pipe">
+ <div class="row">
+  <div class="b">Driver uploads<br>truck ID + photos</div><span class="ar">&#10140;</span>
+  <div class="b">Quality check<br><small>brightness, size, detail</small></div><span class="ar">&#10140;</span>
+  <div class="b">CLIP router<br><small>ViT-B/32, ONNX</small></div><span class="ar">&#10140;</span>
+  <div class="col">
+   <div class="b d">Tire detector<br><small>YOLO11n + condition classifier</small></div>
+   <div class="b d">Body detector<br><small>YOLO11n, 4 scales</small></div>
+   <div class="b g">Other / unclear<br><small>manual fleet review</small></div>
+  </div><span class="ar">&#10140;</span>
+  <div class="b r">Report<br><small>fleet dashboard + driver receipt</small></div>
+ </div>
+ <div class="ai">AI inspector &middot; Qwen2.5-VL 3B (local): describes every photo, notes visible defects and photo quality, and labels photos the router could not place</div>
+</div>
+
+<figcaption>FleetLens analysis pipeline. Solid arrows show the trained
+detectors. Dashed arrows show the AI inspector, which runs after the
+detectors.</figcaption>
+</figure>
+<h2 id="components">Components</h2>
+<table>
+<caption>Pipeline components.</caption>
+<thead>
+<tr>
+<th style="text-align: left;"><strong>Stage</strong></th>
+<th style="text-align: left;"><strong>Model / method</strong></th>
+<th style="text-align: left;"><strong>What it does</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Photo quality</td>
+<td style="text-align: left;">Pixel statistics</td>
+<td style="text-align: left;">Rejects photos that are too dark, too
+bright, too small or have too little detail, and asks for a retake.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Component router</td>
+<td style="text-align: left;">CLIP ViT-B/32 (quantised ONNX), zero-shot
+prompts</td>
+<td style="text-align: left;">Scores the photo against prompts for 8
+component groups. It abstains when the margin between the top two groups
+is too small, so an unrelated damage check is never forced.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Tire check</td>
+<td style="text-align: left;">YOLO11n wheel detector (fine-tuned) +
+logistic condition classifier on YOLO11n features (v2: 363 commercial +
+1<span>,</span>323 TyreNet images)</td>
+<td style="text-align: left;">Finds each tire, scores the photo and its
+mirror image together, and marks a tire as <em>possible damage</em> at a
+score of 0.50 or higher.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Body check</td>
+<td style="text-align: left;">YOLO11n trained 12 epochs on public
+scratch/dent data, run at 384/512/640/768 px</td>
+<td style="text-align: left;">Draws boxes around possible scratches and
+dents. A detection must agree across image scales.</td>
+</tr>
+<tr>
+<td style="text-align: left;">AI inspector</td>
+<td style="text-align: left;">Qwen2.5-VL 3B via Ollama, JSON-schema
+output</td>
+<td style="text-align: left;">One-sentence description, visible defects
+with location, photo-quality label and component. It labels photos the
+router could not place. On tires and panels its defect notes are
+informational only.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Queue &amp; reports</td>
+<td style="text-align: left;">Flask + SQLite worker</td>
+<td style="text-align: left;">Processes one photo at a time, keeps
+unfinished jobs across restarts, and builds the maintenance report, the
+driver receipt and the export.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="safety-rules-built-into-the-logic">Safety rules built into the
+logic</h2>
+<ul>
+<li><p><strong>AI can raise a concern, never clear one.</strong> The
+language model cannot cancel a detector alert. On tires and body panels,
+only the trained detectors create alerts, because in testing the
+language model reported tire wear on new tires.</p></li>
+<li><p><strong>Reviewer always wins.</strong> If a fleet reviewer edits
+a photo while a model is running, the model’s result is
+discarded.</p></li>
+<li><p><strong>Abstain rather than guess.</strong> When the router is
+unsure, the photo goes to manual review instead of through the wrong
+detector.</p></li>
+<li><p><strong>No automatic pass.</strong> The app never marks a truck
+as fit for service. The report states that a person makes the final
+decision.</p></li>
+</ul>
+<h1 id="development-timeline">Development timeline</h1>
+<ol>
+<li><p><strong>Base review app.</strong> Inspection workspace, manual
+component and finding entry, export.</p></li>
+<li><p><strong>Trained detectors.</strong> Wheel detector, tire
+condition classifier (pilot, then v2), body scratch/dent detector (6
+then 12 epochs, then 4-scale inference).</p></li>
+<li><p><strong>Automatic driver workflow.</strong> Driver dashboard and
+receipt, CLIP routing, automatic queue, retake requests delivered back
+to the driver.</p></li>
+<li><p><strong>Local vision-language model.</strong> We first tried
+Qwen2.5-VL 7B. Its 5.6 GB of weights, together with a nearly full disk
+(99% used, about 6 GB free, so macOS had almost no room to swap),
+exhausted the 18 GB Mac’s memory. We moved to the 3B model (about 3.3 GB
+resident, around 3 s per photo) and added a memory guard.</p></li>
+<li><p><strong>Real-photo test and fixes</strong> (Section <a
+href="#sec:results" data-reference-type="ref"
+data-reference="sec:results">5</a>). The test led to three fixes: AI
+defect notes became informational on tires and panels; the AI now labels
+unplaced photos (lights, air connections, landing gear and similar); and
+the memory guard waits and retries instead of skipping.</p></li>
+</ol>
+<h1 id="sec:results">Evaluation</h1>
+<h2 id="earlier-offline-results-public-datasets">Earlier offline results
+(public datasets)</h2>
+<table>
+
+<thead>
+<tr>
+<th style="text-align: left;"><strong>Body detector (116 reserved public
+images)</strong></th>
+<th style="text-align: right;"><strong>6 epochs</strong></th>
+<th style="text-align: right;"><strong>12 epochs</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Overall mAP50</td>
+<td style="text-align: right;">30.4%</td>
+<td style="text-align: right;">37.7%</td>
+</tr>
+<tr>
+<td style="text-align: left;">Scratch AP50</td>
+<td style="text-align: right;">43.4%</td>
+<td style="text-align: right;">54.0%</td>
+</tr>
+<tr>
+<td style="text-align: left;">Dent AP50</td>
+<td style="text-align: right;">17.5%</td>
+<td style="text-align: right;">21.5%</td>
+</tr>
+<tr>
+<td style="text-align: left;">Scratches matched at conf. 0.25</td>
+<td style="text-align: right;">33/63</td>
+<td style="text-align: right;">39/63</td>
+</tr>
+<tr>
+<td style="text-align: left;">Dents matched at conf. 0.25</td>
+<td style="text-align: right;">6/74</td>
+<td style="text-align: right;">8/74</td>
+</tr>
+</tbody>
+</table>
+<table>
+<caption>Results from the project’s evaluation documents. Scratch
+detection is reasonable. Dent detection is weak, especially for small
+dents.</caption>
+<thead>
+<tr>
+<th style="text-align: left;"><strong>Tire classifier</strong></th>
+<th style="text-align: right;"><strong>Detected</strong></th>
+<th style="text-align: right;"><strong>False alerts</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Commercial (v2)</td>
+<td style="text-align: right;">40/47</td>
+<td style="text-align: right;">2/43</td>
+</tr>
+<tr>
+<td style="text-align: left;">TyreNet (v2)</td>
+<td style="text-align: right;">172/178</td>
+<td style="text-align: right;">10/169</td>
+</tr>
+<tr>
+<td style="text-align: left;">Earlier audit (v2)</td>
+<td style="text-align: right;">20/23</td>
+<td style="text-align: right;">2/24</td>
+</tr>
+</tbody>
+</table>
+<h2 id="end-to-end-test-on-real-pti-photos">End-to-end test on real PTI
+photos</h2>
+<p>We took 22 photos from a field PTI set of 133, chosen to cover
+tractor fronts, trailer sides and rear doors, tire close-ups, night
+photos, a blurry photo, undercarriage and air hoses. They were submitted
+through the real driver upload, exactly as a driver would, and analysed
+automatically. Each result was compared with the photo by eye. These are
+visual judgements, not technician-confirmed findings. The whole batch
+was processed in under four minutes on the laptop.</p>
+<table>
+<caption>End-to-end result on real field photos after the
+fixes.</caption>
+<thead>
+<tr>
+<th style="text-align: left;"><strong>Outcome (22 photos)</strong></th>
+<th style="text-align: right;"><strong>Count</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Routed to a detector automatically
+(CLIP)</td>
+<td style="text-align: right;">17</td>
+</tr>
+<tr>
+<td style="text-align: left;">Labeled by the AI inspector after CLIP
+abstained (lights, air connections)</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td style="text-align: left;">Left unclear (undercarriage, which has no
+category yet)</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr>
+<td style="text-align: left;">Photos with an AI description</td>
+<td style="text-align: right;">22 / 22</td>
+</tr>
+<tr>
+<td style="text-align: left;">Photos with alerts</td>
+<td style="text-align: right;">7</td>
+</tr>
+<tr>
+<td style="text-align: left;">clearly real damage (tires 105, 107, 113;
+panel scuffs 93)</td>
+<td style="text-align: right;"><span
+style="color: okgreen"><strong>4</strong></span></td>
+</tr>
+<tr>
+<td style="text-align: left;">plausible, need a person to look (rear
+doors 36, trailer corner 82)</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td style="text-align: left;">likely false alarm (tire 26)</td>
+<td style="text-align: right;"><span
+style="color: alert"><strong>1</strong></span></td>
+</tr>
+<tr>
+<td style="text-align: left;">Missed visible issue (worn tire shoulders,
+photo 100)</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td style="text-align: left;">Blurry photo not flagged by the quality
+check (photo 58)</td>
+<td style="text-align: right;">1</td>
+</tr>
+</tbody>
+</table>
+<figure data-latex-placement="H">
+<figure>
+<img src="figures/pti105_result.jpg" style="height:5.2cm" />
+<figcaption>Photo 105: cracked, peeling tread. All three tire areas
+flagged.</figcaption>
+</figure>
+<figure>
+<img src="figures/pti107_result.jpg" style="height:5.2cm" />
+<figcaption>Photo 107: chunked tread flagged.</figcaption>
+</figure>
+<figure>
+<img src="figures/pti113_result.jpg" style="height:5.2cm" />
+<figcaption>Photo 113: surface cracking flagged.</figcaption>
+</figure>
+<figure>
+<img src="figures/pti93_result.jpg" style="height:5cm" />
+<figcaption>Photo 93: scuff marks on a trailer panel at
+night.</figcaption>
+</figure>
+<figure>
+<img src="figures/pti26_result.jpg" style="height:5cm" />
+<figcaption>Photo 26: tire alert that is likely a false
+alarm.</figcaption>
+</figure>
+<figcaption>Detector output on real field photos. Yellow boxes are tires
+with possible damage (with score). Red boxes are possible
+scratches.</figcaption>
+</figure>
+<h4 id="effect-of-the-fixes.">Effect of the fixes.</h4>
+<p>Before the fixes, the AI inspector created alerts for “tire wear” on
+two healthy tires (photos 41 and 53) and called a tire “deflated” (photo
+26). Three photos got no AI description because memory was briefly low.
+After the fixes, those AI-only tire alerts are gone, every photo got a
+description, and two photos the router could not place (truck front, air
+hoses) were labeled correctly and sent for manual review.</p>
+<figure id="fig:fleet" data-latex-placement="H">
+<img src="figures/fleet_review.png" style="width:95.0%" />
+<figcaption>Fleet dashboard for the test inspection: the queue on the
+left, and on the right the maintenance report with 7 photos with model
+cues, each linked to the photo.</figcaption>
+</figure>
+<h1 id="limitations">Limitations</h1>
+<ul>
+<li><p><strong>Small vision-language model.</strong> Qwen2.5-VL 3B
+describes scenes well but is unreliable at judging damage. It sometimes
+names the wrong part, for example calling a tire close-up “landing
+gear”. That is why its notes are kept separate from detector
+alerts.</p></li>
+<li><p><strong>Dents and tire wear.</strong> Dent recall is low (8/74 on
+the public benchmark), and gradual wear such as worn shoulders (photo
+100) can be missed.</p></li>
+<li><p><strong>No coverage for some parts.</strong> Lights, air lines,
+landing gear and undercarriage are recognised but not screened for
+damage. They go to manual review.</p></li>
+<li><p><strong>Blur detection.</strong> The pixel-statistics quality
+check missed a clearly hazy photo.</p></li>
+<li><p><strong>No technician ground truth.</strong> The field test
+relies on visual judgement. Fleet-confirmed labels are needed for real
+accuracy figures.</p></li>
+<li><p><strong>Local deployment.</strong> The app runs on one laptop.
+Results are delivered inside FleetLens, not by e-mail or SMS.</p></li>
+</ul>
+<h1 id="next-steps">Next steps</h1>
+<ol>
+<li><p>Collect technician-confirmed labels for the 133 field photos and
+report precision and recall per component.</p></li>
+<li><p>Fine-tune the tire classifier on tread-wear and shoulder-wear
+examples, and the body detector on truck and trailer dents.</p></li>
+<li><p>Add a sharpness (Laplacian variance) blur check and an
+undercarriage category.</p></li>
+<li><p>Deploy on a small server with a GPU so that a larger
+vision-language model (7B or more) can run safely, and add e-mail or SMS
+notifications.</p></li>
+</ol>
+<h1 id="how-to-run">How to run</h1>
+<ol>
+<li><p>Double-click
+<code>truck-pti/Start Smart FleetLens.command</code>. It starts Ollama
+with <code>qwen2.5vl:3b</code> and the app, then opens the driver
+page.</p></li>
+<li><p>Driver: <a href="http://127.0.0.1:5065/driver"
+class="uri">http://127.0.0.1:5065/driver</a>. Enter the truck ID, choose
+all photos and press <em>Submit inspection</em>.</p></li>
+<li><p>Fleet team: <a href="http://127.0.0.1:5065/review"
+class="uri">http://127.0.0.1:5065/review</a>. Review alerts, record
+findings and request retakes.</p></li>
+<li><p>Tests:
+<code>.venv/bin/python -m unittest discover -s tests</code> (19 tests,
+all passing).</p></li>
+</ol>
+</body></html>

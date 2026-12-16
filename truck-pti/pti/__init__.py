@@ -14,10 +14,10 @@ from contextlib import closing
 from pathlib import Path
 
 from flask import Flask, abort, g, jsonify, render_template, request, send_from_directory, session
-from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
+from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
 from werkzeug.exceptions import HTTPException
 
-from . import body_check, checklist, maintenance, tire_check
+from . import automatic, body_check, checklist, maintenance, tire_check
 
 COMPONENTS = {
     'tires_wheels': 'Tires and wheels',
@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS view_requests (
 CREATE TABLE IF NOT EXISTS tire_checks (
  photo_id TEXT PRIMARY KEY REFERENCES photos(id), result TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS auto_checks (
+ photo_id TEXT PRIMARY KEY REFERENCES photos(id), state TEXT NOT NULL, suggestion TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS photo_observations (
+ photo_id TEXT PRIMARY KEY REFERENCES photos(id), state TEXT NOT NULL, result TEXT
+);
 CREATE TABLE IF NOT EXISTS body_checks (
  photo_id TEXT PRIMARY KEY REFERENCES photos(id), result TEXT NOT NULL
 );
@@ -61,32 +67,45 @@ CREATE TABLE IF NOT EXISTS body_checks (
 
 
 def quality_checks(image):
-    """Uncalibrated capture hints, never defect or roadworthiness predictions."""
-    gray = ImageOps.grayscale(image)
-    gray.thumbnail((512, 512))
-    brightness = ImageStat.Stat(gray).mean[0]
+    """Capture hints, never defect or roadworthiness predictions.
+
+    Cutoffs were set on 126 labeled November field photos (dark night shots, hazy/glare
+    lenses, soft focus); they flag about half of the poor photos and a few good night shots.
+    """
+    rgb = image.convert('RGB')
+    rgb.thumbnail((512, 512))
+    gray = ImageOps.grayscale(rgb)
+    stats = ImageStat.Stat(gray)
+    brightness = stats.mean[0]
+    histogram = gray.histogram()
+    dark_share = sum(histogram[:40]) / max(1, sum(histogram))
     edges = gray.filter(ImageFilter.FIND_EDGES)
     edges = edges.crop((2, 2, edges.width - 2, edges.height - 2)) if min(edges.size) > 4 else edges
     edge_variance = ImageStat.Stat(edges).var[0]
+    sharpness = ImageStat.Stat(gray.filter(ImageFilter.Kernel((3, 3), [0, 1, 0, 1, -4, 1, 0, 1, 0], 1, 128))).var[0]
+    red, green, blue = rgb.split()
+    haze = ImageStat.Stat(ImageChops.darker(red, ImageChops.darker(green, blue)).filter(ImageFilter.MinFilter(15))).mean[0]
     flags = []
-    if brightness < 45:
+    if brightness < 45 or (brightness < 70 and dark_share >= .4):
         flags.append('Low light')
     if brightness > 235:
         flags.append('Very bright')
+    if haze >= 100 and sharpness < 420 and stats.stddev[0] <= 60:
+        flags.append('Hazy or glare — wipe the lens or change angle')
     if min(image.size) < 480:
         flags.append('Low resolution')
-    if edge_variance < 60:
+    if edge_variance < 60 or sharpness < 250:
         flags.append('Low detail — check focus')
-    return {'flags': flags, 'brightness': round(brightness, 1),
-            'edge_variance': round(edge_variance, 1), 'width': image.width,
-            'height': image.height, 'method': 'uncalibrated capture heuristics'}
+    return {'flags': flags, 'brightness': round(brightness, 1), 'dark_share': round(dark_share, 3),
+            'edge_variance': round(edge_variance, 1), 'sharpness': round(sharpness, 1), 'haze': round(haze, 1),
+            'width': image.width, 'height': image.height, 'method': 'capture heuristics tuned on 126 field photos'}
 
 
 def create_app(test_config=None):
     app = Flask(__name__, instance_relative_config=True)
     data_dir = Path(os.environ.get('PTI_DATA_DIR', Path(__file__).resolve().parent.parent / 'instance'))
     app.config.update(DATA_DIR=data_dir, MAX_CONTENT_LENGTH=40 * 1024 * 1024,
-                      PAIRED_VIEWS=False, TIRE_V2=False, SHOWCASE=False, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict')
+                      AUTO_ANALYZE=False, VISION_PORT=None, RESUME_UNASSIGNED=False, PAIRED_VIEWS=False, TIRE_V2=False, SCRATCH_V2=False, SHOWCASE=False, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict')
     if test_config:
         app.config.update(test_config)
     # Ports share browser cookies. Keep the different local workspaces independent.
@@ -106,6 +125,17 @@ def create_app(test_config=None):
     database = data_dir / 'pti.sqlite3'
     with closing(sqlite3.connect(database)) as conn, conn:
         conn.executescript(SCHEMA)
+        if app.config['AUTO_ANALYZE'] and app.config['RESUME_UNASSIGNED']:
+            conn.execute("""INSERT OR IGNORE INTO auto_checks(photo_id,state)
+                SELECT p.id,'queued' FROM photos p JOIN inspections i ON i.id=p.inspection_id
+                WHERE p.component='' AND p.finding='unreviewed' AND p.notes='' AND i.reviewed=0
+                AND NOT EXISTS (SELECT 1 FROM photo_views WHERE photo_id=p.id)
+                AND NOT EXISTS (SELECT 1 FROM body_checks WHERE photo_id=p.id)
+                AND NOT EXISTS (SELECT 1 FROM tire_checks WHERE photo_id=p.id)""")
+    if app.config['AUTO_ANALYZE']:
+        queue = automatic.PhotoQueue(app,database,uploads,model_slot,COMPONENTS)
+        app.extensions['photo_queue'] = queue
+        queue.start()
 
     def db():
         if 'db' not in g:
@@ -147,10 +177,14 @@ def create_app(test_config=None):
     def report(inspection_id):
         result = get_inspection(inspection_id)
         photos = [dict(row) for row in db().execute(
-            '''SELECT photos.*, COALESCE(photo_views.view_key,'') AS view_key, CASE WHEN photos.component='tires_wheels' THEN tire_checks.result END AS tire_check,
+            '''SELECT photos.*, auto_checks.state AS auto_state, auto_checks.suggestion AS auto_component,
+                      photo_observations.state AS vision_state, photo_observations.result AS vision_observation,
+                      COALESCE(photo_views.view_key,'') AS view_key, CASE WHEN photos.component='tires_wheels' THEN tire_checks.result END AS tire_check,
                       CASE WHEN photos.component='body_panels' THEN body_checks.result END AS body_check
                FROM photos
                LEFT JOIN photo_views ON photo_views.photo_id=photos.id
+               LEFT JOIN auto_checks ON auto_checks.photo_id=photos.id
+               LEFT JOIN photo_observations ON photo_observations.photo_id=photos.id
                LEFT JOIN tire_checks ON tire_checks.photo_id=photos.id
                LEFT JOIN body_checks ON body_checks.photo_id=photos.id
                WHERE inspection_id=? ORDER BY photos.rowid''', (inspection_id,))]
@@ -160,8 +194,12 @@ def create_app(test_config=None):
                 photo['tire_check'] = json.loads(photo['tire_check'])
             if photo['body_check']:
                 photo['body_check'] = json.loads(photo['body_check'])
+            if photo['vision_observation']:
+                photo['vision_observation'] = json.loads(photo['vision_observation'])
+            if photo['vision_state'] == 'queued' and not app.config['VISION_PORT']:
+                photo['vision_state'] = 'paused'
             photo['url'] = '/media/' + photo['filename']
-        assigned = {photo['component'] for photo in photos}
+        assigned = {photo['component'] for photo in photos if photo['auto_state'] in (None,'reviewer')}
         missing = [key for key in CORE_COMPONENTS if key not in assigned]
         pending = sum(p['finding'] == 'unreviewed' or not p['component'] for p in photos)
         needs_attention = bool(missing or any(p['quality']['flags'] or p['finding'] in {'possible_defect', 'recapture', 'unassessable'} for p in photos))
@@ -206,16 +244,29 @@ def create_app(test_config=None):
         return value
 
     @app.get('/')
+    @app.get('/review')
     def index():
+        if app.config['AUTO_ANALYZE'] and request.path == '/':
+            return driver()
         session.setdefault('csrf', secrets.token_hex(32))
         return render_template('index.html', csrf=session['csrf'])
+
+    @app.get('/driver')
+    @app.get('/driver/<inspection_id>')
+    def driver(inspection_id=None):
+        if not app.config['AUTO_ANALYZE']:
+            abort(404)
+        if inspection_id:
+            get_inspection(inspection_id)
+        session.setdefault('csrf',secrets.token_hex(32))
+        return render_template('driver.html',csrf=session['csrf'],inspection_id=inspection_id or '')
 
     @app.get('/api/config')
     def config():
         available = tire_check.available(tire_v2=app.config['TIRE_V2'])
-        return jsonify(components=COMPONENTS, core_components=CORE_COMPONENTS, showcase=app.config['SHOWCASE'], checklist_profile=checklist.PROFILE, checklist_label=checklist.PROFILE_LABEL,
+        return jsonify(auto_analyze=app.config['AUTO_ANALYZE'], vision_enabled=bool(app.config['VISION_PORT']), components=COMPONENTS, core_components=CORE_COMPONENTS, showcase=app.config['SHOWCASE'], checklist_profile=checklist.PROFILE, checklist_label=checklist.PROFILE_LABEL,
                        tire_check_available=available, tire_v2=app.config['TIRE_V2'],
-                       body_check_available=body_check.available(),
+                       body_check_available=body_check.available(), scratch_v2=app.config['SCRATCH_V2'],
                        model_status='experimental_tire_screen' if available else 'not_trained')
 
     @app.get('/api/inspections')
@@ -288,9 +339,28 @@ def create_app(test_config=None):
     def inspection_detail(inspection_id):
         return jsonify(report(inspection_id))
 
-    @app.post('/api/inspections/<inspection_id>/photos')
-    def upload_photos(inspection_id):
+    @app.post('/api/inspections/<inspection_id>/vision-check')
+    def queue_observations(inspection_id):
+        if not app.config['AUTO_ANALYZE'] or not app.config['VISION_PORT']:
+            abort(503,'Local vision review is unavailable in this workspace.')
         get_inspection(inspection_id)
+        db().execute("""INSERT INTO photo_observations (photo_id,state)
+                        SELECT id,'queued' FROM photos WHERE inspection_id=?
+                        ON CONFLICT(photo_id) DO UPDATE SET state='queued'
+                        WHERE photo_observations.state='unavailable'""",(inspection_id,))
+        db().commit()
+        queue.start()
+        return jsonify(report(inspection_id))
+
+    @app.post('/api/driver/photos')
+    @app.post('/api/inspections/<inspection_id>/photos')
+    def upload_photos(inspection_id=None):
+        if inspection_id is None:
+            if not app.config['AUTO_ANALYZE']:
+                abort(404)
+            truck = text_field(request.form, 'truck_id', 80, required=True)
+        else:
+            get_inspection(inspection_id)
         files = request.files.getlist('photos')
         if not files or len(files) > 30:
             abort(400, 'Choose between 1 and 30 JPEG, PNG or WebP photos.')
@@ -323,14 +393,25 @@ def create_app(test_config=None):
                 prepared.append((identifier, filename, name, digest, quality, buffer.getvalue()))
             except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombWarning, Image.DecompressionBombError) as error:
                 rejected.append({'name': name, 'reason': str(error) or 'Unreadable photo.'})
+        if inspection_id is None and not prepared:
+            return jsonify(error='No supported photos received.', rejected=rejected), 400
         written = []
         try:
+            if inspection_id is None:
+                inspection_id = uuid.uuid4().hex
+                db().execute('INSERT INTO inspections (id,truck_id,inspection_date,created_at) VALUES (?,?,?,?)',
+                             (inspection_id,truck,date.today().isoformat(),
+                              datetime.now(timezone.utc).isoformat()))
             for identifier, filename, name, digest, quality, data in prepared:
                 path = uploads / filename
                 path.write_bytes(data)
                 written.append(path)
                 db().execute('INSERT INTO photos (id,inspection_id,filename,original_name,digest,quality) VALUES (?,?,?,?,?,?)',
                              (identifier, inspection_id, filename, name, digest, json.dumps(quality)))
+                if app.config['AUTO_ANALYZE']:
+                    db().execute("INSERT INTO auto_checks (photo_id,state) VALUES (?,'queued')",(identifier,))
+                    if app.config['VISION_PORT']:
+                        db().execute("INSERT INTO photo_observations (photo_id,state) VALUES (?,'queued')",(identifier,))
             if prepared:
                 db().execute('UPDATE inspections SET reviewed=0 WHERE id=?', (inspection_id,))
             db().commit()
@@ -339,6 +420,8 @@ def create_app(test_config=None):
             for path in written:
                 path.unlink(missing_ok=True)
             raise
+        if prepared and app.config['AUTO_ANALYZE']:
+            queue.start()
         return jsonify(inspection=report(inspection_id), added=len(prepared), rejected=rejected, duplicates=duplicates)
 
     @app.post('/api/photos/<photo_id>/tire-check')
@@ -392,10 +475,14 @@ def create_app(test_config=None):
         try:
             existing = db().execute('SELECT result FROM body_checks WHERE photo_id=?', (photo_id,)).fetchone()
             if existing:
-                return jsonify(json.loads(existing['result']))
+                saved = json.loads(existing['result'])
+                if (saved.get('inference_method') == 'scratch_multiscale_v1') != app.config['SCRATCH_V2']:
+                    abort(409, 'This inspection uses a different body check. Open its original workspace.')
+                return jsonify(saved)
             if not body_check.available():
                 abort(503, 'The local body model is unavailable. Continue with manual review.')
-            result = body_check.analyze(uploads / row['filename'], paired=app.config['PAIRED_VIEWS'])
+            result = body_check.analyze(uploads / row['filename'], paired=app.config['PAIRED_VIEWS'],
+                                        scratch_v2=app.config['SCRATCH_V2'])
             db().execute('UPDATE inspections SET reviewed=0 WHERE id=?', (row['inspection_id'],))
             db().execute('INSERT INTO body_checks (photo_id,result) VALUES (?,?)', (photo_id, json.dumps(result)))
             db().commit()
@@ -429,6 +516,7 @@ def create_app(test_config=None):
                 db().execute('DELETE FROM photo_views WHERE photo_id=?', (photo_id,))
         elif component != row['component']:
             db().execute('DELETE FROM photo_views WHERE photo_id=?', (photo_id,))
+        db().execute("UPDATE auto_checks SET state='reviewer' WHERE photo_id=?",(photo_id,))
         db().execute('UPDATE photos SET component=?,finding=?,notes=? WHERE id=?', (component, finding, notes, photo_id))
         db().execute('UPDATE inspections SET reviewed=0 WHERE id=?', (row['inspection_id'],))
         db().commit()

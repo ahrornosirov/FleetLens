@@ -11,9 +11,10 @@
 </head>
 <body>
 <header class="masthead">
-  <a class="brand" href="/" aria-label="FleetLens home"><i class="brandmark" aria-hidden="true"></i>FleetLens</a>
+  <a class="brand" href="{{ '/review' if config.AUTO_ANALYZE else '/' }}" aria-label="FleetLens home"><i class="brandmark" aria-hidden="true"></i>FleetLens</a>
   <a class="current" href="#desk" aria-current="page">Inspections</a>
-  <span class="workspace-label">{{ 'Classroom demo · Tire v2' if config.SHOWCASE else 'Tire v2 experiment' if config.TIRE_V2 else 'Local workspace' }}</span>
+  {% if config.AUTO_ANALYZE %}<a class="driver-link" href="/driver">Driver upload</a>{% endif %}
+  <span class="workspace-label">{{ 'Four-scale scratch demo' if config.SCRATCH_V2 and config.SHOWCASE else 'Four-scale scratch review' if config.SCRATCH_V2 else 'Classroom demo · Tire v2' if config.SHOWCASE else 'Tire v2 experiment' if config.TIRE_V2 else 'Local workspace' }}</span>
 </header>
 <main>
   <p class="path">Fleet operations <span aria-hidden="true">/</span> Inspections</p>

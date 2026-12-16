@@ -27,8 +27,10 @@ def available(*, tire_v2=False):
     return all(path.is_file() for path in paths)
 
 
-def run_analysis(script, photo, *, paired=False, tire_v2=False, closeup=False):
+def run_analysis(script, photo, *, paired=False, tire_v2=False, closeup=False, scratch_v2=False):
     command = [str(model_python()), str(script), str(photo)]
+    if scratch_v2:
+        command.append('--scratch-v2')
     if paired:
         command.append('--paired-views')
     if tire_v2:
